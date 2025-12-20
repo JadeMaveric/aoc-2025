@@ -8,6 +8,12 @@ Coord = tuple[int, int]  # (row, col)
 class Tile(StrEnum):
     PAPER_ROLL = "@"
     FLOOR = "."
+    MARKED_ROLL = "x"
+
+
+def print_grid(grid):
+    for row in grid:
+        print(row)
 
 
 def get_neighbors(grid: list[str], coord: Coord) -> list[Coord]:
@@ -42,18 +48,45 @@ def count_neighbors(grid: list[str], coord: Coord) -> int:
     return count
 
 
-def main(lines: list[str]):
-    grid = lines
+def remove_rolls(grid: list[str]) -> tuple[int, list[str]]:
+    next_grid: list[str] = []
 
     acc = 0
 
     for row in range(len(grid)):
+        next_line: list[str] = []
+
         for col in range(len(grid[row])):
             if grid[row][col] != Tile.PAPER_ROLL:
+                next_line.append(grid[row][col])
                 continue
 
             count = count_neighbors(grid, (row, col))
-            acc += count < 4
+            if count < 4:
+                acc += 1
+                next_line.append(Tile.MARKED_ROLL)
+            else:
+                next_line.append(Tile.PAPER_ROLL)
+
+        next_grid.append("".join(next_line))
+
+    return acc, next_grid
+
+
+def main(lines: list[str]) -> int:
+    grid = lines
+    # print_grid(grid)
+
+    acc = 0
+
+    for i in range(100):
+        count, grid = remove_rolls(grid)
+        acc += count
+
+        print(f"Iteration {i}: {count=}")
+
+        if count == 0:
+            break
 
     return acc
 
