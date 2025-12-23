@@ -4,7 +4,7 @@ from rich import traceback
 
 traceback.install(show_locals=True)
 
-Grid = list[list[str]]
+Grid = list[list[str | int]]
 Coord = tuple[int, int]  # (row, col)
 
 
@@ -18,7 +18,27 @@ class Tile(StrEnum):
 
 def print_grid(grid: Grid):
     for row in grid:
-        print("".join(row))
+        print("".join([str(c)[-1] for c in row]))
+
+
+def add_ray(grid: Grid, src: Coord, dest: Coord):
+    """Mutates grid to count a ray at the given position"""
+    s_row, s_col = src
+    d_row, d_col = dest
+
+    if type(grid[d_row][d_col]) is str:
+        if grid[d_row][d_col] != Tile.FLOOR:
+            raise ValueError(f"Expected FLOOR, got {grid[d_row][d_col]}")
+
+        grid[d_row][d_col] = 0
+
+    if type(grid[s_row][s_col]) is str:
+        if grid[s_row][s_col] != Tile.START:
+            raise ValueError(f"Expected STARt, got {grid[s_row][s_col]}")
+
+        grid[s_row][s_col] = 1
+
+    grid[d_row][d_col] = int(grid[d_row][d_col]) + int(grid[s_row][s_col])
 
 
 def drop_ray(grid: Grid, coord: Coord):
@@ -28,7 +48,9 @@ def drop_ray(grid: Grid, coord: Coord):
     if grid[row][col] in (Tile.FLOOR, Tile.SPLIT, Tile.SPLIT_USED):
         return
 
-    if grid[row][col] not in (Tile.RAY, Tile.START):
+    if type(grid[row][col]) is int:
+        pass
+    elif grid[row][col] not in (Tile.RAY, Tile.START):
         raise ValueError(f"Unknown Tile: {grid[row][col]}")
 
     # Get the tile below
@@ -38,18 +60,22 @@ def drop_ray(grid: Grid, coord: Coord):
     bottom_tile = grid[row + 1][col]
 
     if bottom_tile == Tile.FLOOR:
-        grid[row + 1][col] = Tile.RAY
+        add_ray(grid, coord, (row + 1, col))
 
     elif bottom_tile == Tile.SPLIT:
         if (col - 1) >= 0:
-            grid[row + 1][col - 1] = Tile.RAY
+            add_ray(grid, coord, (row + 1, col - 1))
             grid[row + 1][col] = Tile.SPLIT_USED
         if (col + 1) <= len(grid[0]):
-            grid[row + 1][col + 1] = Tile.RAY
+            add_ray(grid, coord, (row + 1, col + 1))
             grid[row + 1][col] = Tile.SPLIT_USED
 
-    elif bottom_tile in (Tile.RAY, Tile.SPLIT_USED):
+    elif bottom_tile == Tile.RAY:
         return
+
+    elif type(bottom_tile) is int:
+        add_ray(grid, coord, (row + 1, col))
+
     else:
         raise ValueError(
             f"Unexpected tile found below ray/start: {bottom_tile} @ ({coord})"
@@ -57,7 +83,6 @@ def drop_ray(grid: Grid, coord: Coord):
 
     # print_grid(grid)
     # input(">>>")
-    return grid
 
 
 def step(grid: Grid) -> Grid:
@@ -78,17 +103,25 @@ def main(grid: Grid):
     n_rows = len(grid)
     n_cols = len(grid[0])
 
-    acc = 0
+    part_1 = 0
 
     for row in range(n_rows):
         for col in range(n_cols):
-            acc += grid[row][col] == Tile.SPLIT_USED
+            part_1 += grid[row][col] == Tile.SPLIT_USED
 
-    return acc
+    part_2 = 0
+
+    for cell in grid[-1]:
+        if type(cell) is not int:
+            continue
+
+        part_2 += cell
+
+    return part_1, part_2
 
 
 if __name__ == "__main__":
-    with open("input-7.txt") as file:
+    with open("test-7.txt") as file:
         lines = [list(line.strip()) for line in file.readlines()]
-        ans = main(lines)
+        ans = main(lines)  # type: ignore
         print(f"Answer: {ans}")
