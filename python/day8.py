@@ -106,7 +106,7 @@ def find_min_dist(adj_dist: list[list[int]]):
     return min_row, min_col, min_dist
 
 
-def main(lines: list[str], iterations: int, group_limit: int) -> int:
+def main(lines: list[str], iterations: int, group_limit: int) -> tuple[int, int]:
     lines = [line.strip() for line in lines if line]
 
     coords: list[Coord] = [
@@ -119,8 +119,9 @@ def main(lines: list[str], iterations: int, group_limit: int) -> int:
     adj_dist = [[0] * len(coords) for _ in range(len(coords))]
 
     # Calculate distances
+    iter_len = sum(1 for _ in iterate(adj_dist))
     for row, col in tqdm(
-        iterate(adj_dist), total=(len(coords) ** 2) // 2, desc="Calculating distances"
+        iterate(adj_dist), total=iter_len, desc="Calculating distances"
     ):
         adj_dist[row][col] = distance_sq(coords[row], coords[col])
 
@@ -144,11 +145,33 @@ def main(lines: list[str], iterations: int, group_limit: int) -> int:
     sorted_sizes = sorted(list(parents.values()), reverse=True)
     best_sizes = sorted_sizes[:group_limit]
 
-    acc = 1
+    ans_1 = 1
     for size in best_sizes:
-        acc *= size
+        ans_1 *= size
 
-    return acc
+    # Part 2
+    # Continue making connections until there's only one circuit
+    ans_2 = -1
+    for _ in trange(iter_len - iterations, desc="Unifying connections"):
+        min_row, min_col, min_dist = find_min_dist(adj_dist)
+
+        if min_row < 0 or min_col < 0 or min_dist < 0:
+            raise ValueError("Couldn't find any validation connections.")
+
+        network.union(coords[min_row], coords[min_col])
+        adj_dist[min_row][min_col] = -1
+        # print(coords[min_row], coords[min_col], min_dist, len(network), sep="\t")
+
+        if len(network) == 1:
+            a = coords[min_row]
+            b = coords[min_col]
+            ans_2 = a[0] * b[0]
+            break
+
+    if len(network) != 1:
+        raise ValueError(f"Expected only one circuit. Found {len(network)}")
+
+    return ans_1, ans_2
 
 
 if __name__ == "__main__":
