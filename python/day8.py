@@ -1,3 +1,4 @@
+import heapq
 from dataclasses import dataclass
 
 from rich import traceback
@@ -81,29 +82,10 @@ def test_disjoint_set():
     assert p_1.size == 2, f"Size should be 2 after merging. Got {p_1.size}"
 
 
-def iterate(grid: list[list]):
-    for row in range(len(grid)):
-        for col in range(row + 1, len(grid[row])):
-            yield (row, col)
-
-
-def find_min_dist(adj_dist: list[list[int]]):
-    min_row = -1
-    min_col = -1
-    min_dist = adj_dist[0][1]
-
-    for row, col in iterate(adj_dist):
-        dist = adj_dist[row][col]
-
-        if dist < 0:
-            continue
-
-        if dist < min_dist:
-            min_row = row
-            min_col = col
-            min_dist = dist
-
-    return min_row, min_col, min_dist
+def iterate(coords: list[Coord]):
+    for i in range(len(coords)):
+        for j in range(i + 1, len(coords)):
+            yield (i, j)
 
 
 def main(lines: list[str], iterations: int, group_limit: int) -> tuple[int, int]:
@@ -116,24 +98,24 @@ def main(lines: list[str], iterations: int, group_limit: int) -> tuple[int, int]
     ]
 
     network = DisjointSet(coords)
-    adj_dist = [[0] * len(coords) for _ in range(len(coords))]
+    distances: list[tuple[int, tuple[int, int]]] = []
 
     # Calculate distances
-    iter_len = sum(1 for _ in iterate(adj_dist))
-    for row, col in tqdm(
-        iterate(adj_dist), total=iter_len, desc="Calculating distances"
-    ):
-        adj_dist[row][col] = distance_sq(coords[row], coords[col])
+    iter_len = (len(coords) ** 2 - len(coords)) // 2
+    for row, col in tqdm(iterate(coords), total=iter_len, desc="Calculating distances"):
+        dist = distance_sq(coords[row], coords[col])
+        distances.append((dist, (row, col)))
+
+    heapq.heapify(distances)
 
     # Make connections
     for _ in trange(iterations, desc="Making connections"):
-        min_row, min_col, min_dist = find_min_dist(adj_dist)
+        min_dist, (min_row, min_col) = heapq.heappop(distances)
 
         if min_row < 0 or min_col < 0 or min_dist < 0:
             raise ValueError("Couldn't find any validation connections.")
 
         network.union(coords[min_row], coords[min_col])
-        adj_dist[min_row][min_col] = -1
         # print(coords[min_row], coords[min_col], min_dist, len(network), sep="\t")
 
     # Count graph sizes
@@ -152,14 +134,13 @@ def main(lines: list[str], iterations: int, group_limit: int) -> tuple[int, int]
     # Part 2
     # Continue making connections until there's only one circuit
     ans_2 = -1
-    for _ in trange(iter_len - iterations, desc="Unifying connections"):
-        min_row, min_col, min_dist = find_min_dist(adj_dist)
+    for _ in trange(len(distances), desc="Unifying connections"):
+        min_dist, (min_row, min_col) = heapq.heappop(distances)
 
         if min_row < 0 or min_col < 0 or min_dist < 0:
             raise ValueError("Couldn't find any validation connections.")
 
         network.union(coords[min_row], coords[min_col])
-        adj_dist[min_row][min_col] = -1
         # print(coords[min_row], coords[min_col], min_dist, len(network), sep="\t")
 
         if len(network) == 1:
