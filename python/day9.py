@@ -1,7 +1,11 @@
 from enum import StrEnum
 from typing import Optional
 
+from rich import print
 from tqdm import tqdm
+
+DEBUG = False
+
 
 Coord = tuple[int, int]
 X, Y = 0, 1
@@ -10,7 +14,8 @@ X, Y = 0, 1
 class Tile(StrEnum):
     PLAIN = "."
     RED = "#"
-    RECT = "R"
+    GREEN = "*"
+    RECT = "r"
     MARKED = "X"
 
 
@@ -20,15 +25,72 @@ def area(a: Coord, b: Coord):
     return (abs(x2 - x1) + 1) * (abs(y2 - y1) + 1)
 
 
+def line_contains(p1: Coord, p2: Coord, c: Coord):
+    if min(p1[Y], p2[Y]) <= c[Y] <= max(p1[Y], p2[Y]):
+        if min(p1[X], p2[X]) <= c[X] <= max(p1[X], p2[X]):
+            return True
+
+    return False
+
+
+def build_grid(red_tiles: list[Coord]) -> list[list[Tile]]:
+    lim_x = 2 + max(p[X] for p in red_tiles)
+    lim_y = 2 + max(p[Y] for p in red_tiles)
+
+    print(f"Building grid of size {lim_x=} {lim_y=}")
+    # grid = [[Tile.PLAIN] * lim_x for _ in range(lim_y)]
+    grid = []
+
+    with tqdm(total=lim_x * lim_y, desc="Building grid") as pbar:
+        for row in range(lim_y):
+            grid.append([Tile.PLAIN] * lim_x)
+            for col in range(lim_x):
+                # NOTE: x=col, y=row is how the AOC question prints it
+                x, y = col, row
+                # x, y = col, lim_y - (row + 1)
+
+                if (x, y) in red_tiles:
+                    tile = Tile.RED
+                    color = "[red]"
+                elif polygon_excludes(red_tiles, (x, y)):
+                    tile = Tile.PLAIN
+                    color = "[white]"
+                else:
+                    tile = Tile.GREEN
+                    color = "[green]"
+
+                grid[row][col] = tile
+
+                if DEBUG:
+                    print(f"{color}{tile}", end="")
+
+                pbar.update(1)
+
+            if DEBUG:
+                print("")
+
+    return grid
+
+
 def print_grid(
     red_tiles: list[Coord],
     rect: Optional[tuple[Coord, ...]] = None,
     poi: Optional[Coord] = None,
 ):
+    if not DEBUG:
+        return
+
     points = list(red_tiles)
     # points = set([(1, 4)])
     lim_x = 2 + max(p[X] for p in points)
     lim_y = 2 + max(p[Y] for p in points)
+
+    rect = rect or tuple()
+    rect_edges = []
+    for i in range(len(rect)):
+        curr = rect[i]
+        next = rect[(i + 1) % len(rect)]
+        rect_edges.append((curr, next))
 
     for row in range(lim_y):
         for col in range(lim_x):
@@ -37,16 +99,24 @@ def print_grid(
             # x, y = col, lim_y - (row + 1)
 
             if (x, y) == poi:
-                print(Tile.MARKED, end="")
+                color = "[green1]"
             elif rect and (x, y) in rect:
-                if (x, y) in points:
-                    print(Tile.RECT, end="")
-                else:
-                    print(Tile.RECT.lower(), end="")
-            elif (x, y) in points:
-                print(Tile.RED, end="")
+                color = "[red]"
+            elif rect_edges and any(
+                line_contains(p1, p2, (x, y)) for p1, p2 in rect_edges
+            ):
+                color = "[yellow]"
             else:
-                print(Tile.PLAIN, end="")
+                color = ""
+
+            if (x, y) in points:
+                tile = Tile.RED
+            elif rect and (x, y) in rect:
+                tile = Tile.RECT
+            else:
+                tile = Tile.PLAIN
+
+            print(f"{color}{tile}", end="")
         print("")
 
 
@@ -134,9 +204,8 @@ def polygon_excludes(polygon: list[Coord], p: Coord):
         p2 = polygon[(i + 1) % len(polygon)]
 
         # Point is on the line segment
-        if min(p1[Y], p2[Y]) <= p[Y] <= max(p1[Y], p2[Y]):
-            if min(p1[X], p2[X]) <= p[X] <= max(p1[X], p2[X]):
-                return False
+        if line_contains(p1, p2, p):
+            return False
 
         # Point is parallel to this edge
         if is_horizontal(p1, p2):
@@ -151,7 +220,7 @@ def polygon_excludes(polygon: list[Coord], p: Coord):
             continue
 
         # Point is below the edge
-        if p[Y] < min(p1[Y], p2[Y]):
+        if p[Y] <= min(p1[Y], p2[Y]):
             continue
 
         outside = not outside
@@ -167,9 +236,16 @@ def test_polygon_excludes():
     RECT = [(5, 5), (15, 5), (15, 12), (5, 12)]
 
     # Concave "L" shape
-    CONCAVE = [(0, 0), (6, 0), (6, 2), (2, 2), (2, 6), (0, 6)]
-
+    L_SHAPE = [(0, 0), (6, 0), (6, 2), (2, 2), (2, 6), (0, 6)]
     T_SHAPE = [(0, 4), (0, 6), (6, 6), (6, 8), (8, 8), (8, 2), (6, 2), (6, 4)]
+    # FIXME: I've been thinking about this wrong. My original idea of check line intersections
+    # instead of point inclusiveness was correct. My current test cases can't check this properly
+    # U_SHAPE = [(2, 0), (2, 1), (2, 4), (8, 4), (8, 0), (6, 0), (6, 2), (4, 2), (4, 0)]
+    # ..+--+.+--+..
+    # ..+..|.|..+..
+    # ..|..+-+..|..
+    # ..|.......|..
+    # ..+-------+..
 
     test_cases: list[tuple[str, list[Coord], Coord, bool]] = [
         # ─────────────────────────────────────────────
@@ -206,13 +282,13 @@ def test_polygon_excludes():
         # ─────────────────────────────────────────────
         # Concave polygon
         # ─────────────────────────────────────────────
-        ("concave-inside-main-area", CONCAVE, (1, 1), False),
-        ("concave-inside-upper-arm", CONCAVE, (1, 5), False),
-        ("concave-inside-right-arm", CONCAVE, (5, 1), False),
-        ("concave-hole-area", CONCAVE, (3, 3), True),
-        ("concave-on-inner-corner", CONCAVE, (2, 2), False),
-        ("concave-outside", CONCAVE, (7, 3), True),
-        ("concave-left-edge", CONCAVE, (0, 2), False),
+        ("concave-inside-main-area", L_SHAPE, (1, 1), False),
+        ("concave-inside-upper-arm", L_SHAPE, (1, 5), False),
+        ("concave-inside-right-arm", L_SHAPE, (5, 1), False),
+        ("concave-hole-area", L_SHAPE, (3, 3), True),
+        ("concave-on-inner-corner", L_SHAPE, (2, 2), False),
+        ("concave-outside", L_SHAPE, (7, 3), True),
+        ("concave-left-edge", L_SHAPE, (0, 2), False),
         # ----------------------------------------------
         ("T-stem", T_SHAPE, (3, 6), False),
         ("inside-top-bar-left", T_SHAPE, (1, 5), False),
@@ -269,10 +345,10 @@ def is_valid(polygon: list[Coord], a: Coord, b: Coord):
 
         is_inside = rect_contains(a, b, vertex)
 
-        # if is_inside:
-        #     print_grid(polygon, rect=rect, poi=vertex)
-        #     print(f"{is_inside=}")
-        #     input(">>>")
+        if DEBUG and is_inside:
+            print_grid(polygon, rect=rect, poi=vertex)
+            print(f"{is_inside=}")
+            input(">>>")
 
         if is_inside:
             return False
@@ -283,17 +359,39 @@ def is_valid(polygon: list[Coord], a: Coord, b: Coord):
 
         is_outside = polygon_excludes(polygon, vertex)
 
-        # if is_outside:
-        #     print_grid(polygon, rect=rect, poi=vertex)
-        #     print(f"{is_outside=}")
-        #     input(">>>")
+        if DEBUG and is_outside:
+            print_grid(polygon, rect=rect, poi=vertex)
+            print(f"{is_outside=}")
+            input(">>>")
 
         if is_outside:
             return False
 
-    # print_grid(polygon, rect=rect)
-    # print(f"area={area(a, b)}")
-    # input(">>>")
+    if DEBUG:
+        print_grid(polygon, rect=rect)
+        print(f"area={area(a, b)}")
+        input(">>>")
+
+    return True
+
+
+def is_valid_naive(grid: list[list[Tile]], a: Coord, b: Coord):
+    x_min = min(a[X], b[X])
+    x_max = max(a[X], b[X])
+    y_min = min(a[Y], b[Y])
+    y_max = max(a[Y], b[Y])
+
+    for row in range(y_min, y_max + 1):
+        for col in range(x_min, x_max + 1):
+            try:
+                if grid[row][col] == Tile.PLAIN:
+                    return False
+            except IndexError as e:
+                e.add_note(f"{x=} {y=}")
+                e.add_note(f"{a=} {b=}")
+                e.add_note(f"{len(grid)=}")
+                e.add_note(f"{len(grid[0])=}")
+                raise
 
     return True
 
@@ -309,8 +407,7 @@ def main(lines: list[str]):
         (int(num[X]), int(num[Y])) for line in lines if (num := line.split(","))
     ]
 
-    print_grid(red_tiles)
-    exit(1)
+    grid = build_grid(red_tiles)
 
     max_area = 0
     max_valid_area = 0
@@ -324,18 +421,17 @@ def main(lines: list[str]):
         max_area = max(max_area, curr_area)
 
         if curr_area > max_valid_area:
-            if is_valid(red_tiles, a, b):
-                # if is_valid(red_tiles, (9, 5), (2, 3)):
+            if is_valid_naive(grid, a, b):
                 max_valid_area = curr_area
 
     return max_area, max_valid_area
 
 
 if __name__ == "__main__":
-    test_rect_contains()
-    test_polygon_excludes()
+    # test_rect_contains()
+    # test_polygon_excludes()
 
-    with open("test-9a.txt") as f:
+    with open("input-9.txt") as f:
         lines = f.readlines()
         ans = main(lines)
         print(f"Answer: {ans}")
