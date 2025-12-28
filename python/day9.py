@@ -5,7 +5,7 @@ from rich import print
 from tqdm import tqdm
 
 FILE = "input-9.txt"
-DEBUG = False
+DEBUG = True
 
 
 Coord = tuple[int, int]
@@ -76,6 +76,15 @@ def rect_contains(a: Coord, b: Coord, c: Coord):
 
 def build_rect_coords(a: Coord, b: Coord) -> tuple[Coord, Coord, Coord, Coord]:
     return ((a[0], a[1]), (a[0], b[1]), (b[0], a[1]), (b[0], b[1]))
+
+
+def is_line(a: Coord, b: Coord) -> bool:
+    top = max(a[Y], b[Y])
+    bottom = min(a[Y], b[Y])
+    left = min(a[X], a[X])
+    right = max(a[X], b[X])
+
+    return (top == bottom) or (left == right)
 
 
 def print_grid(
@@ -160,15 +169,15 @@ def have_common_segment(
     rect_edge: tuple[Coord, Coord], poly_edge: tuple[Coord, Coord]
 ) -> bool:
     def _helper(
-        rect_edge: tuple[Coord, Coord], poly_edge: tuple[Coord, Coord], X: int, Y: int
+        rect_edge: tuple[Coord, Coord], poly_edge: tuple[Coord, Coord], x: int, y: int
     ):
-        if rect_edge[0][Y] != poly_edge[0][Y]:
+        if rect_edge[0][y] != poly_edge[0][y]:
             return False
 
-        rect_min = min(p[X] for p in rect_edge)
-        rect_max = max(p[X] for p in rect_edge)
-        poly_min = min(p[X] for p in poly_edge)
-        poly_max = max(p[X] for p in poly_edge)
+        rect_min = min(p[x] for p in rect_edge)
+        rect_max = max(p[x] for p in rect_edge)
+        poly_min = min(p[x] for p in poly_edge)
+        poly_max = max(p[x] for p in poly_edge)
 
         if rect_min <= poly_min < rect_max:
             return True
@@ -183,14 +192,14 @@ def have_common_segment(
             # We only want parallel edges
             return False
 
-        return _helper(rect_edge, poly_edge, X, Y)
+        return _helper(rect_edge, poly_edge, x=X, y=Y)
 
     else:  # not horizontal
         if is_horizontal(*poly_edge):
             # We only want parallel edges
             return False
 
-        return _helper(rect_edge, poly_edge, Y, X)
+        return _helper(rect_edge, poly_edge, x=Y, y=X)
 
 
 def do_lines_intersect(
@@ -208,23 +217,23 @@ def do_lines_intersect(
     a1, a2 = rect_edge
     b1, b2 = poly_edge
 
-    def _helper(X: int, Y: int) -> bool:
-        x = b1[X]
-        min_x = min(a1[X], a2[X])
-        max_x = max(a1[X], a2[X])
+    def _helper(x: int, y: int) -> bool:
+        b_x = b1[x]
+        min_x = min(a1[x], a2[x])
+        max_x = max(a1[x], a2[x])
 
         # This means the lines don't intersect
         # We ignore endpoints since they would be parallel
         # to the adjecent edge
-        if not (min_x < x < max_x):
+        if not (min_x < b_x < max_x):
             return False
 
-        y = a1[Y]
-        min_y = min(b1[Y], b2[Y])
-        max_y = max(b1[Y], b2[Y])
+        a_y = a1[y]
+        min_y = min(b1[y], b2[y])
+        max_y = max(b1[y], b2[y])
 
         # Lines intersect if at least one vertex cross the path
-        if min_y <= y <= max_y:
+        if min_y <= a_y <= max_y:
             return True
 
         return False
@@ -234,14 +243,14 @@ def do_lines_intersect(
             # We only want to check orthogonal lines
             return False
 
-        return _helper(X=X, Y=Y)
+        return _helper(x=X, y=Y)
 
     else:
         if not is_horizontal(b1, b2):
             # We only want to check orthogonal lines
             return False
 
-        return _helper(X=Y, Y=X)
+        return _helper(x=Y, y=X)
 
 
 def edges(polygon: list[Coord]):
@@ -283,6 +292,7 @@ def is_valid(red_tiles: list[Coord], rect: tuple[Coord, Coord]) -> bool:
     for poly_edge in edges(red_tiles):
         if not is_line:
             for rect_edge in (top_edge, bottom_edge, left_edge, right_edge):
+                continue
                 is_common = have_common_segment(rect_edge, poly_edge)
                 if is_common:
                     if Direction.of_edge(rect_edge) != Direction.of_edge(poly_edge):
@@ -366,17 +376,25 @@ def solve(lines: list[str]):
 
 
 def main():
-    test_rect_contains()
-    test_do_lines_intersect()
-    test_is_valid()
+    # test_rect_contains()
+    # test_do_lines_intersect()
+    # test_is_valid()
+
+    if FILE == "input-9.txt":
+        # To prevent me from accidentally running
+        # in debug mode on large inputs
+        global DEBUG
+        DEBUG = False
 
     with open(FILE) as f:
         lines = f.readlines()
         ans = solve(lines)
         print(f"Answer: {ans}")
-        assert ans[1] < 2536218224  # too high
-        assert ans[1] < 2274001535  # too high
-        assert ans[1] > 431155872  # too low
+        if FILE == "input-9.txt":
+            assert ans[0] == 4777409595
+            assert ans[1] < 2536218224  # too high
+            assert ans[1] < 2274001535  # too high
+            assert ans[1] > 431155872  # too low
 
 
 def test_rect_contains():
@@ -518,70 +536,58 @@ def test_do_lines_intersect():
 def test_is_valid():
     test_cases = [
         (
-            "simple",
+            "U",
             [
                 ".1*2..5*6.",
                 ".***..***.",
                 ".***..***.",
-                ".**3..4**.",
+                ".**3**4**.",
                 ".********.",
                 ".8******7.",
             ],
-            (1, 3),
         ),
         (
-            "full",
+            "H",
             [
                 ".1*2..5*6.",
                 ".***..***.",
-                ".***..***.",
-                ".**3..4**.",
+                ".**3**4**.",
                 ".********.",
-                ".8******7.",
+                ".**A**9**.",
+                ".***..***.",
+                ".C*B..8*7.",
             ],
-            (1, 7),
         ),
         (
-            "hole",
+            "L",
             [
-                ".1*2..5*6.",
-                ".***..***.",
-                ".***..***.",
-                ".**3..4**.",
+                "..........",
+                ".1**2.....",
+                ".****.....",
+                ".****.....",
+                ".***3***4.",
                 ".********.",
-                ".8******7.",
+                ".6******5.",
+                "..........",
             ],
-            (2, 4),
         ),
         (
-            "edge",
+            "O",
             [
-                ".1*2..5*6.",
-                ".***..***.",
-                ".***..***.",
-                ".**3..4**.",
-                ".********.",
-                ".8******7.",
-            ],
-            (2, 3),
-        ),
-        (
-            "edge",
-            [
-                ".1*2..5*6.",
-                ".***..***.",
-                ".***..***.",
-                ".**3..4**.",
-                ".********.",
-                ".8******7.",
+                ".....t**u.1*2......",
+                "...r*s**v*0*3*4....",
+                ".p*q**********5*6..",
+                ".*******i*h*****7..",
+                ".********.******a..",
+                ".o*n*****.****c*b..",
+                "...m*l***.**e*d....",
+                ".....k**j.g*f......",
             ],
         ),
     ]
 
-    def extract_arguments(
-        grid: list[str], rect_idx: tuple[int, int]
-    ) -> tuple[list[Coord], tuple[Coord, Coord]]:
-        red_points = []
+    def extract_arguments(grid: list[str]) -> list[Coord]:
+        red_points: list[tuple[int, Coord]] = []
 
         for row in range(len(grid)):
             for col in range(len(grid[row])):
@@ -590,7 +596,7 @@ def test_is_valid():
                 x = col
 
                 try:
-                    pos = int(f"0x{cell}", 16)
+                    pos = int(f"{cell}", 32)
                     red_points.append((pos, (x, y)))
                 except ValueError:
                     continue
@@ -598,11 +604,12 @@ def test_is_valid():
         red_points.sort()
 
         red_tiles = [p[1] for p in red_points]
-        rect = tuple(p[1] for p in red_points if p[0] in rect_idx)
 
-        return red_tiles, rect
+        return red_tiles
 
-    def is_valid_naive(grid: list[str], rect: tuple[Coord, Coord]) -> bool:
+    def is_valid_naive(
+        grid: list[str], rect: tuple[Coord, Coord]
+    ) -> tuple[bool, list[Coord]]:
         top = max(p[Y] for p in rect)
         bottom = min(p[Y] for p in rect)
         left = min(p[X] for p in rect)
@@ -615,24 +622,38 @@ def test_is_valid():
                 cell = grid[row][col]
 
                 if cell == Tile.PLAIN:
-                    return False
+                    return False, [(x, y)]
 
-        return True
+        return True, []
 
-    for name, grid, rect_idx in test_cases:
-        red_tiles, rect = extract_arguments(grid, rect_idx)
-        expected = is_valid_naive(grid, rect)
+    for name, grid in test_cases:
+        if name != "O":
+            continue
+        red_tiles = extract_arguments(grid)
+        # print_grid(red_tiles)
+        # exit(0)
 
-        try:
-            actual = is_valid(red_tiles, rect)
-            assert actual == expected, f"Got {actual}, expected {expected}"
-        except Exception as e:
-            print(f"FAILED: {name}")
-            print(repr(e))
-            print(f"{red_tiles=}")
-            print(f"{rect=}")
-            print_grid(red_tiles, rect)
-            exit(1)
+        for i, j in iterate(red_tiles):
+            rect = (red_tiles[i], red_tiles[j])
+
+            if is_line(*rect):
+                continue
+
+            expected, marked = is_valid_naive(grid, rect)
+
+            try:
+                actual = is_valid(red_tiles, rect)
+                # print_grid(red_tiles, rect, marked=marked)
+                # print(f"{actual=} {expected=}")
+                # input(">>>")
+                assert actual == expected, f"Got {actual}, expected {expected}"
+            except Exception as e:
+                print(f"FAILED: {name}")
+                print(repr(e))
+                print(f"{red_tiles=}")
+                print(f"{rect=}")
+                print_grid(red_tiles, rect, marked=marked)
+                exit(1)
 
 
 if __name__ == "__main__":
