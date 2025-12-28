@@ -4,7 +4,8 @@ from typing import Optional
 from rich import print
 from tqdm import tqdm
 
-DEBUG = True
+FILE = "input-9.txt"
+DEBUG = False
 
 
 Coord = tuple[int, int]
@@ -32,7 +33,7 @@ class Direction(IntEnum):
         return (dir1 + 1) % 4 == dir2
 
     @staticmethod
-    def get_direction(edge: tuple[Coord, Coord]) -> Direction:
+    def of_edge(edge: tuple[Coord, Coord]) -> Direction:
         p1, p2 = edge
 
         if p1[X] < p2[X]:
@@ -111,7 +112,7 @@ def print_grid(
             elif (x, y) in points:
                 color = "[red]"
             else:
-                color = ""
+                color = "[grey37]"
 
             if (x, y) in points:
                 tile = Tile.RED
@@ -134,7 +135,7 @@ def is_clockwise(polygon: list[Coord]) -> bool:
     for i in range(len(polygon)):
         p1 = polygon[i]
         p2 = polygon[(i + 1) % len(polygon)]
-        edge_dir = Direction.get_direction((p1, p2))
+        edge_dir = Direction.of_edge((p1, p2))
 
         if edge_dir == Direction.NONE:
             raise ValueError(f"Edge({p1}, {p2}) doesn't have a valid direction")
@@ -155,7 +156,46 @@ def make_clockwise(polygon: list[Coord]):
     return polygon
 
 
-def do_lines_intersect(line1: tuple[Coord, Coord], line2: tuple[Coord, Coord]) -> bool:
+def have_common_segment(
+    rect_edge: tuple[Coord, Coord], poly_edge: tuple[Coord, Coord]
+) -> bool:
+    def _helper(
+        rect_edge: tuple[Coord, Coord], poly_edge: tuple[Coord, Coord], X: int, Y: int
+    ):
+        if rect_edge[0][Y] != poly_edge[0][Y]:
+            return False
+
+        rect_min = min(p[X] for p in rect_edge)
+        rect_max = max(p[X] for p in rect_edge)
+        poly_min = min(p[X] for p in poly_edge)
+        poly_max = max(p[X] for p in poly_edge)
+
+        if rect_min <= poly_min < rect_max:
+            return True
+
+        if poly_min <= rect_min < poly_max:
+            return True
+
+        return False
+
+    if is_horizontal(*rect_edge):
+        if not is_horizontal(*poly_edge):
+            # We only want parallel edges
+            return False
+
+        return _helper(rect_edge, poly_edge, X, Y)
+
+    else:  # not horizontal
+        if is_horizontal(*poly_edge):
+            # We only want parallel edges
+            return False
+
+        return _helper(rect_edge, poly_edge, Y, X)
+
+
+def do_lines_intersect(
+    rect_edge: tuple[Coord, Coord], poly_edge: tuple[Coord, Coord]
+) -> bool:
     """
     Returns True if 2 lines intersect.
 
@@ -165,8 +205,8 @@ def do_lines_intersect(line1: tuple[Coord, Coord], line2: tuple[Coord, Coord]) -
 
     Note: We ignore the endpoints of line1 since it's assumed to be part of a rect.
     """
-    a1, a2 = line1
-    b1, b2 = line2
+    a1, a2 = rect_edge
+    b1, b2 = poly_edge
 
     def _helper(X: int, Y: int) -> bool:
         x = b1[X]
@@ -204,16 +244,19 @@ def do_lines_intersect(line1: tuple[Coord, Coord], line2: tuple[Coord, Coord]) -
         return _helper(X=Y, Y=X)
 
 
+def edges(polygon: list[Coord]):
+    for i in range(len(polygon)):
+        p1 = polygon[i]
+        p2 = polygon[(i + 1) % len(polygon)]
+        yield (p1, p2)
+
+
 def find_intersecting_lines(
     red_tiles: list[Coord], edge: tuple[Coord, Coord]
 ) -> list[tuple[Coord, Coord]]:
     intersecting_lines = []
 
-    for i in range(len(red_tiles)):
-        p1 = red_tiles[i]
-        p2 = red_tiles[(i + 1) % len(red_tiles)]
-        e = (p1, p2)
-
+    for e in edges(red_tiles):
         if do_lines_intersect(edge, e) is True:
             intersecting_lines.append(e)
 
@@ -230,42 +273,57 @@ def is_valid(red_tiles: list[Coord], rect: tuple[Coord, Coord]) -> bool:
     right = max(p[X] for p in rect)
 
     # Top Edge
-    edge = ((left, top), (right, top))
-    lines = find_intersecting_lines(red_tiles, edge)
-    # Validate that no intersecting line has a point below the edge
-    if lines:
-        min_y = min(min(p[Y] for p in lines))
-        if min_y < top:
-            return False
+    top_edge = ((left, top), (right, top))
+    right_edge = ((right, top), (right, bottom))
+    bottom_edge = ((right, bottom), (left, bottom))
+    left_edge = ((left, bottom), (left, top))
 
-    # print_grid([(left, top), (right, top), (left, bottom), (right, bottom)], rect=[(left, top), (left, top)])
+    is_line = (top == bottom) or (left == right)
 
-    # Bottom Edge
-    edge = ((left, bottom), (right, bottom))
-    lines = find_intersecting_lines(red_tiles, edge)
-    # Validate that no intersecting line has a point above the edge
-    if lines:
-        max_y = max(max(p[Y] for p in lines))
-        if max_y > bottom:
-            return False
+    for poly_edge in edges(red_tiles):
+        if not is_line:
+            for rect_edge in (top_edge, bottom_edge, left_edge, right_edge):
+                is_common = have_common_segment(rect_edge, poly_edge)
+                if is_common:
+                    if Direction.of_edge(rect_edge) != Direction.of_edge(poly_edge):
+                        # print(f"{red_tiles=}")
+                        # print(f"{rect=}")
+                        # print(f"{top=}; {bottom=}; {left=}; {right=}")
+                        # print(f"Checking: {rect_edge=}; {poly_edge=}")
+                        # print(f"{is_common=}")
+                        # print("rect_dir", repr(Direction.of_edge(rect_edge)))
+                        # print("poly_dir", repr(Direction.of_edge(poly_edge)))
+                        # print_grid(red_tiles, rect_edge, marked=[*poly_edge])
+                        # input(">>>")
+                        return False
 
-    # Left Edge
-    edge = ((left, top), (left, bottom))
-    lines = find_intersecting_lines(red_tiles, edge)
-    # Validate that no intersecting line has a point right of the edge
-    if lines:
-        max_x = max(max(p[X] for p in lines))
-        if max_x > left:
-            return False
+        # Top Edge
+        # Validate that no intersecting line has a point below the edge
+        if do_lines_intersect(top_edge, poly_edge):
+            min_y = min(p[Y] for p in poly_edge)
+            if min_y < top:
+                return False
 
-    # Right Edge
-    edge = ((right, top), (right, bottom))
-    lines = find_intersecting_lines(red_tiles, edge)
-    # Validate that no intersecting line has a point left of the edge
-    if lines:
-        min_x = min(min(p[X] for p in lines))
-        if min_x < right:
-            return False
+        # Bottom Edge
+        # Validate that no intersecting line has a point above the edge
+        if do_lines_intersect(bottom_edge, poly_edge):
+            max_y = max(p[Y] for p in poly_edge)
+            if max_y > bottom:
+                return False
+
+        # Left Edge
+        # Validate that no intersecting line has a point right of the edge
+        if do_lines_intersect(left_edge, poly_edge):
+            max_x = max(p[X] for p in poly_edge)
+            if max_x > left:
+                return False
+
+        # Right Edge
+        # Validate that no intersecting line has a point left of the edge
+        if do_lines_intersect(right_edge, poly_edge):
+            min_x = min(p[X] for p in poly_edge)
+            if min_x < right:
+                return False
 
     return True
 
@@ -281,7 +339,6 @@ def solve(lines: list[str]):
         (int(num[X]), int(num[Y])) for line in lines if (num := line.split(","))
     ]
     red_tiles = make_clockwise(red_tiles)
-    print(f"{is_clockwise(red_tiles)=}")
 
     max_area = 0
     max_valid_area = 0
@@ -301,6 +358,7 @@ def solve(lines: list[str]):
             if DEBUG:
                 print_grid(red_tiles, (a, b))
                 print(f"is_valid(({a}, {b})) = {valid}")
+                print(f"{curr_area=}")
                 print(f"{max_valid_area=}")
                 input(">>>")
 
@@ -312,12 +370,13 @@ def main():
     test_do_lines_intersect()
     test_is_valid()
 
-    with open("test-9.txt") as f:
+    with open(FILE) as f:
         lines = f.readlines()
         ans = solve(lines)
         print(f"Answer: {ans}")
         assert ans[1] < 2536218224  # too high
         assert ans[1] < 2274001535  # too high
+        assert ans[1] > 431155872  # too low
 
 
 def test_rect_contains():
@@ -483,7 +542,7 @@ def test_is_valid():
             (1, 7),
         ),
         (
-            "edge",
+            "hole",
             [
                 ".1*2..5*6.",
                 ".***..***.",
@@ -493,6 +552,29 @@ def test_is_valid():
                 ".8******7.",
             ],
             (2, 4),
+        ),
+        (
+            "edge",
+            [
+                ".1*2..5*6.",
+                ".***..***.",
+                ".***..***.",
+                ".**3..4**.",
+                ".********.",
+                ".8******7.",
+            ],
+            (2, 3),
+        ),
+        (
+            "edge",
+            [
+                ".1*2..5*6.",
+                ".***..***.",
+                ".***..***.",
+                ".**3..4**.",
+                ".********.",
+                ".8******7.",
+            ],
         ),
     ]
 
