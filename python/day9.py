@@ -1,10 +1,10 @@
-from enum import StrEnum
+from enum import IntEnum, StrEnum
 from typing import Optional
 
 from rich import print
 from tqdm import tqdm
 
-DEBUG = False
+DEBUG = True
 
 
 Coord = tuple[int, int]
@@ -16,7 +16,37 @@ class Tile(StrEnum):
     RED = "#"
     GREEN = "*"
     RECT = "r"
+    RED_RECT = "R"
     MARKED = "X"
+
+
+class Direction(IntEnum):
+    NONE = -1
+    RIGHT = 0
+    DOWN = 1
+    LEFT = 2
+    UP = 3
+
+    @staticmethod
+    def is_clockwise(dir1: Direction, dir2: Direction):
+        return (dir1 + 1) % 4 == dir2
+
+    @staticmethod
+    def get_direction(edge: tuple[Coord, Coord]) -> Direction:
+        p1, p2 = edge
+
+        if p1[X] < p2[X]:
+            edge_dir = Direction.RIGHT
+        elif p1[X] > p2[X]:
+            edge_dir = Direction.LEFT
+        elif p1[Y] < p2[Y]:
+            edge_dir = Direction.UP
+        elif p1[Y] > p2[Y]:
+            edge_dir = Direction.DOWN
+        else:
+            edge_dir = Direction.NONE
+
+        return edge_dir
 
 
 def area(a: Coord, b: Coord):
@@ -43,10 +73,15 @@ def rect_contains(a: Coord, b: Coord, c: Coord):
     return True
 
 
+def build_rect_coords(a: Coord, b: Coord) -> tuple[Coord, Coord, Coord, Coord]:
+    return ((a[0], a[1]), (a[0], b[1]), (b[0], a[1]), (b[0], b[1]))
+
+
 def print_grid(
     red_tiles: list[Coord],
     rect: Optional[tuple[Coord, Coord]] = None,
     poi: Optional[Coord] = None,
+    marked: Optional[list[Coord]] = None,
 ):
     if not DEBUG:
         return
@@ -57,6 +92,7 @@ def print_grid(
     lim_y = 2 + max(p[Y] for p in points)
 
     rect = rect or tuple()
+    _marked = set(marked or [])
 
     for row in range(lim_y):
         for col in range(lim_x):
@@ -64,12 +100,16 @@ def print_grid(
             # x, y = col, row
             x, y = col, lim_y - (row + 1)
 
-            if (x, y) == poi:
+            if (x, y) in _marked:
+                color = "[cyan1]"
+            elif (x, y) == poi:
                 color = "[green1]"
             elif rect and (x, y) in rect:
-                color = "[red]"
+                color = "[red1]"
             elif rect and rect_contains(*rect, (x, y)):
                 color = "[yellow]"
+            elif (x, y) in points:
+                color = "[red]"
             else:
                 color = ""
 
@@ -86,6 +126,33 @@ def print_grid(
 
 def is_horizontal(p1: Coord, p2: Coord) -> bool:
     return p1[Y] == p2[Y]
+
+
+def is_clockwise(polygon: list[Coord]) -> bool:
+    curr_dir = Direction.NONE
+
+    for i in range(len(polygon)):
+        p1 = polygon[i]
+        p2 = polygon[(i + 1) % len(polygon)]
+        edge_dir = Direction.get_direction((p1, p2))
+
+        if edge_dir == Direction.NONE:
+            raise ValueError(f"Edge({p1}, {p2}) doesn't have a valid direction")
+
+        if curr_dir == Direction.NONE:
+            curr_dir = edge_dir
+            continue
+
+        return Direction.is_clockwise(curr_dir, edge_dir)
+
+    raise ValueError("Cannot find the clockwise direction of an empty polygon")
+
+
+def make_clockwise(polygon: list[Coord]):
+    if not is_clockwise(polygon):
+        polygon.reverse()
+
+    return polygon
 
 
 def do_lines_intersect(line1: tuple[Coord, Coord], line2: tuple[Coord, Coord]) -> bool:
@@ -213,6 +280,8 @@ def solve(lines: list[str]):
     red_tiles: list[Coord] = [
         (int(num[X]), int(num[Y])) for line in lines if (num := line.split(","))
     ]
+    red_tiles = make_clockwise(red_tiles)
+    print(f"{is_clockwise(red_tiles)=}")
 
     max_area = 0
     max_valid_area = 0
@@ -241,8 +310,9 @@ def solve(lines: list[str]):
 def main():
     test_rect_contains()
     test_do_lines_intersect()
+    test_is_valid()
 
-    with open("input-9.txt") as f:
+    with open("test-9.txt") as f:
         lines = f.readlines()
         ans = solve(lines)
         print(f"Answer: {ans}")
@@ -383,6 +453,103 @@ def test_do_lines_intersect():
             print(f"do_lines_intersect({line1}, {line2})")
             print(repr(e))
             print_grid(list(line1), line2)
+            exit(1)
+
+
+def test_is_valid():
+    test_cases = [
+        (
+            "simple",
+            [
+                ".1*2..5*6.",
+                ".***..***.",
+                ".***..***.",
+                ".**3..4**.",
+                ".********.",
+                ".8******7.",
+            ],
+            (1, 3),
+        ),
+        (
+            "full",
+            [
+                ".1*2..5*6.",
+                ".***..***.",
+                ".***..***.",
+                ".**3..4**.",
+                ".********.",
+                ".8******7.",
+            ],
+            (1, 7),
+        ),
+        (
+            "edge",
+            [
+                ".1*2..5*6.",
+                ".***..***.",
+                ".***..***.",
+                ".**3..4**.",
+                ".********.",
+                ".8******7.",
+            ],
+            (2, 4),
+        ),
+    ]
+
+    def extract_arguments(
+        grid: list[str], rect_idx: tuple[int, int]
+    ) -> tuple[list[Coord], tuple[Coord, Coord]]:
+        red_points = []
+
+        for row in range(len(grid)):
+            for col in range(len(grid[row])):
+                cell = grid[row][col]
+                y = len(grid) - row - 1
+                x = col
+
+                try:
+                    pos = int(f"0x{cell}", 16)
+                    red_points.append((pos, (x, y)))
+                except ValueError:
+                    continue
+
+        red_points.sort()
+
+        red_tiles = [p[1] for p in red_points]
+        rect = tuple(p[1] for p in red_points if p[0] in rect_idx)
+
+        return red_tiles, rect
+
+    def is_valid_naive(grid: list[str], rect: tuple[Coord, Coord]) -> bool:
+        top = max(p[Y] for p in rect)
+        bottom = min(p[Y] for p in rect)
+        left = min(p[X] for p in rect)
+        right = max(p[X] for p in rect)
+
+        for x in range(left, right + 1):
+            for y in range(bottom, top + 1):
+                row = len(grid) - y - 1
+                col = x
+                cell = grid[row][col]
+
+                if cell == Tile.PLAIN:
+                    return False
+
+        return True
+
+    for name, grid, rect_idx in test_cases:
+        red_tiles, rect = extract_arguments(grid, rect_idx)
+        expected = is_valid_naive(grid, rect)
+
+        try:
+            actual = is_valid(red_tiles, rect)
+            assert actual == expected, f"Got {actual}, expected {expected}"
+        except Exception as e:
+            print(f"FAILED: {name}")
+            print(repr(e))
+            print(f"{red_tiles=}")
+            print(f"{rect=}")
+            print_grid(red_tiles, rect)
             exit(1)
 
 
