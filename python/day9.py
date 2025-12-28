@@ -25,86 +25,50 @@ def area(a: Coord, b: Coord):
     return (abs(x2 - x1) + 1) * (abs(y2 - y1) + 1)
 
 
-def line_contains(p1: Coord, p2: Coord, c: Coord):
-    if min(p1[Y], p2[Y]) <= c[Y] <= max(p1[Y], p2[Y]):
-        if min(p1[X], p2[X]) <= c[X] <= max(p1[X], p2[X]):
-            return True
+def rect_contains(a: Coord, b: Coord, c: Coord):
+    """Returns True if c is on / inside rect(a, b)"""
 
-    return False
+    if c[X] > max(a[X], b[X]):
+        return False
 
+    if c[X] < min(a[X], b[X]):
+        return False
 
-def build_grid(red_tiles: list[Coord]) -> list[list[Tile]]:
-    lim_x = 2 + max(p[X] for p in red_tiles)
-    lim_y = 2 + max(p[Y] for p in red_tiles)
+    if c[Y] > max(a[Y], b[Y]):
+        return False
 
-    print(f"Building grid of size {lim_x=} {lim_y=}")
-    # grid = [[Tile.PLAIN] * lim_x for _ in range(lim_y)]
-    grid = []
+    if c[Y] < min(a[Y], b[Y]):
+        return False
 
-    with tqdm(total=lim_x * lim_y, desc="Building grid") as pbar:
-        for row in range(lim_y):
-            grid.append([Tile.PLAIN] * lim_x)
-            for col in range(lim_x):
-                # NOTE: x=col, y=row is how the AOC question prints it
-                x, y = col, row
-                # x, y = col, lim_y - (row + 1)
-
-                if (x, y) in red_tiles:
-                    tile = Tile.RED
-                    color = "[red]"
-                elif polygon_excludes(red_tiles, (x, y)):
-                    tile = Tile.PLAIN
-                    color = "[white]"
-                else:
-                    tile = Tile.GREEN
-                    color = "[green]"
-
-                grid[row][col] = tile
-
-                if DEBUG:
-                    print(f"{color}{tile}", end="")
-
-                pbar.update(1)
-
-            if DEBUG:
-                print("")
-
-    return grid
+    return True
 
 
 def print_grid(
     red_tiles: list[Coord],
-    rect: Optional[tuple[Coord, ...]] = None,
+    rect: Optional[tuple[Coord, Coord]] = None,
     poi: Optional[Coord] = None,
 ):
     if not DEBUG:
         return
 
-    points = list(red_tiles)
+    points = [*(red_tiles or []), *(rect or []), *(poi or [])]
     # points = set([(1, 4)])
     lim_x = 2 + max(p[X] for p in points)
     lim_y = 2 + max(p[Y] for p in points)
 
     rect = rect or tuple()
-    rect_edges = []
-    for i in range(len(rect)):
-        curr = rect[i]
-        next = rect[(i + 1) % len(rect)]
-        rect_edges.append((curr, next))
 
     for row in range(lim_y):
         for col in range(lim_x):
             # NOTE: x=col, y=row is how the AOC question prints it
-            x, y = col, row
-            # x, y = col, lim_y - (row + 1)
+            # x, y = col, row
+            x, y = col, lim_y - (row + 1)
 
             if (x, y) == poi:
                 color = "[green1]"
             elif rect and (x, y) in rect:
                 color = "[red]"
-            elif rect_edges and any(
-                line_contains(p1, p2, (x, y)) for p1, p2 in rect_edges
-            ):
+            elif rect and rect_contains(*rect, (x, y)):
                 color = "[yellow]"
             else:
                 color = ""
@@ -120,278 +84,121 @@ def print_grid(
         print("")
 
 
-def rect_contains(a: Coord, b: Coord, c: Coord):
-    """Returns True if c is strictly inside rect(a, b)"""
-
-    if c[X] >= max(a[X], b[X]):
-        return False
-
-    if c[X] <= min(a[X], b[X]):
-        return False
-
-    if c[Y] >= max(a[Y], b[Y]):
-        return False
-
-    if c[Y] <= min(a[Y], b[Y]):
-        return False
-
-    return True
+def is_horizontal(p1: Coord, p2: Coord) -> bool:
+    return p1[Y] == p2[Y]
 
 
-def test_rect_contains():
-    test_cases: list[tuple[str, Coord, Coord, Coord, bool]] = [
-        # ─────────────────────────────────────────────
-        # Strictly inside
-        # ─────────────────────────────────────────────
-        ("inside-center", (0, 0), (10, 10), (5, 5), True),
-        ("inside-offset", (2, 3), (8, 9), (4, 6), True),
-        # ─────────────────────────────────────────────
-        # On edges (strict containment → False)
-        # ─────────────────────────────────────────────
-        ("on-left-edge", (0, 0), (10, 10), (0, 5), False),
-        ("on-right-edge", (0, 0), (10, 10), (10, 5), False),
-        ("on-bottom-edge", (0, 0), (10, 10), (5, 0), False),
-        ("on-top-edge", (0, 0), (10, 10), (5, 10), False),
-        # ─────────────────────────────────────────────
-        # On corners
-        # ─────────────────────────────────────────────
-        ("on-bottom-left-corner", (0, 0), (10, 10), (0, 0), False),
-        ("on-top-right-corner", (0, 0), (10, 10), (10, 10), False),
-        # ─────────────────────────────────────────────
-        # Outside rectangle
-        # ─────────────────────────────────────────────
-        ("outside-left", (0, 0), (10, 10), (-1, 5), False),
-        ("outside-right", (0, 0), (10, 10), (11, 5), False),
-        ("outside-below", (0, 0), (10, 10), (5, -1), False),
-        ("outside-above", (0, 0), (10, 10), (5, 11), False),
-        ("outside-diagonal", (0, 0), (10, 10), (11, 11), False),
-        # ─────────────────────────────────────────────
-        # Reversed rectangle points
-        # ─────────────────────────────────────────────
-        ("inside-reversed-rect", (10, 10), (0, 0), (5, 5), True),
-        ("edge-reversed-rect", (10, 10), (0, 0), (0, 5), False),
-        # ─────────────────────────────────────────────
-        # Degenerate rectangles
-        # ─────────────────────────────────────────────
-        ("degenerate-zero-width", (5, 0), (5, 10), (5, 5), False),
-        ("degenerate-zero-height", (0, 5), (10, 5), (5, 5), False),
-        ("degenerate-point-rect", (5, 5), (5, 5), (5, 5), False),
-    ]
+def do_lines_intersect(line1: tuple[Coord, Coord], line2: tuple[Coord, Coord]) -> bool:
+    """
+    Returns True if 2 lines intersect.
 
-    for name, a, b, c, expected in test_cases:
-        try:
-            actual = rect_contains(a, b, c)
-            assert actual == expected, f"{actual=}, {expected=}"
-        except Exception as e:
-            print(f"FAILED: {name}")
-            print(f"rect_contains({a}, {b}, {c})")
-            print(repr(e))
-            exit(1)
+    line1 => the source line, line2 => the line to check
+    Return True if any point on line2 (including ends) would
+    intersect with any point of line1 (excluding ends)
 
+    Note: We ignore the endpoints of line1 since it's assumed to be part of a rect.
+    """
+    a1, a2 = line1
+    b1, b2 = line2
 
-def is_horizontal(a: Coord, b: Coord) -> bool:
-    return a[Y] == b[Y]
+    def _helper(X: int, Y: int) -> bool:
+        x = b1[X]
+        min_x = min(a1[X], a2[X])
+        max_x = max(a1[X], a2[X])
 
-
-def polygon_excludes(polygon: list[Coord], p: Coord):
-    """Returns True if p is strictly outside the polygon"""
-
-    outside = True
-
-    # Count by drawing a line towards the right
-    for i in range(len(polygon)):
-        p1 = polygon[i]
-        p2 = polygon[(i + 1) % len(polygon)]
-
-        # Point is on the line segment
-        if line_contains(p1, p2, p):
+        # This means the lines don't intersect
+        # We ignore endpoints since they would be parallel
+        # to the adjecent edge
+        if not (min_x < x < max_x):
             return False
 
-        # Point is parallel to this edge
-        if is_horizontal(p1, p2):
-            continue
+        y = a1[Y]
+        min_y = min(b1[Y], b2[Y])
+        max_y = max(b1[Y], b2[Y])
 
-        # Point is already past this edge
-        if p[X] > p1[X]:
-            continue
+        # Lines intersect if at least one vertex cross the path
+        if min_y <= y <= max_y:
+            return True
 
-        # Point is above the edge
-        if p[Y] > max(p1[Y], p2[Y]):
-            continue
+        return False
 
-        # Point is below the edge
-        if p[Y] <= min(p1[Y], p2[Y]):
-            continue
-
-        outside = not outside
-
-    return outside
-
-
-def test_polygon_excludes():
-    # Axis-aligned square
-    SQUARE = [(0, 0), (10, 0), (10, 10), (0, 10)]
-
-    # Rectangle not at origin
-    RECT = [(5, 5), (15, 5), (15, 12), (5, 12)]
-
-    # Concave "L" shape
-    L_SHAPE = [(0, 0), (6, 0), (6, 2), (2, 2), (2, 6), (0, 6)]
-    T_SHAPE = [(0, 4), (0, 6), (6, 6), (6, 8), (8, 8), (8, 2), (6, 2), (6, 4)]
-    # FIXME: I've been thinking about this wrong. My original idea of check line intersections
-    # instead of point inclusiveness was correct. My current test cases can't check this properly
-    # U_SHAPE = [(2, 0), (2, 1), (2, 4), (8, 4), (8, 0), (6, 0), (6, 2), (4, 2), (4, 0)]
-    # ..+--+.+--+..
-    # ..+..|.|..+..
-    # ..|..+-+..|..
-    # ..|.......|..
-    # ..+-------+..
-
-    test_cases: list[tuple[str, list[Coord], Coord, bool]] = [
-        # ─────────────────────────────────────────────
-        # Square — inside
-        # ─────────────────────────────────────────────
-        ("square-inside-center", SQUARE, (5, 5), False),
-        ("square-inside-offset", SQUARE, (1, 9), False),
-        # ─────────────────────────────────────────────
-        # Square — edges (strictly outside)
-        # ─────────────────────────────────────────────
-        ("square-on-left-edge", SQUARE, (0, 5), False),
-        ("square-on-right-edge", SQUARE, (10, 5), False),
-        ("square-on-bottom-edge", SQUARE, (5, 0), False),
-        ("square-on-top-edge", SQUARE, (5, 10), False),
-        # ─────────────────────────────────────────────
-        # Square — corners
-        # ─────────────────────────────────────────────
-        ("square-on-bottom-left-corner", SQUARE, (0, 0), False),
-        ("square-on-top-right-corner", SQUARE, (10, 10), False),
-        # ─────────────────────────────────────────────
-        # Square — outside
-        # ─────────────────────────────────────────────
-        ("square-outside-left", SQUARE, (-1, 5), True),
-        ("square-outside-right", SQUARE, (11, 5), True),
-        ("square-outside-below", SQUARE, (5, -1), True),
-        ("square-outside-above", SQUARE, (5, 11), True),
-        ("square-outside-diagonal", SQUARE, (12, 12), True),
-        # ─────────────────────────────────────────────
-        # Rectangle — translated
-        # ─────────────────────────────────────────────
-        ("rect-inside", RECT, (10, 8), False),
-        ("rect-outside-left", RECT, (4, 8), True),
-        ("rect-on-edge", RECT, (5, 8), False),
-        # ─────────────────────────────────────────────
-        # Concave polygon
-        # ─────────────────────────────────────────────
-        ("concave-inside-main-area", L_SHAPE, (1, 1), False),
-        ("concave-inside-upper-arm", L_SHAPE, (1, 5), False),
-        ("concave-inside-right-arm", L_SHAPE, (5, 1), False),
-        ("concave-hole-area", L_SHAPE, (3, 3), True),
-        ("concave-on-inner-corner", L_SHAPE, (2, 2), False),
-        ("concave-outside", L_SHAPE, (7, 3), True),
-        ("concave-left-edge", L_SHAPE, (0, 2), False),
-        # ----------------------------------------------
-        ("T-stem", T_SHAPE, (3, 6), False),
-        ("inside-top-bar-left", T_SHAPE, (1, 5), False),
-        ("inside-top-bar-center", T_SHAPE, (3, 5), False),
-        ("inside-top-bar-right-edge-adjacent", T_SHAPE, (5, 5), False),
-        ("inside-stem-center", T_SHAPE, (7, 5), False),
-        ("inside-stem-lower", T_SHAPE, (7, 3), False),
-        ("inside-stem-upper", T_SHAPE, (7, 7), False),
-        ("inside-concave-hole", T_SHAPE, (6, 5), False),
-        ("inside-concave-hole-offset", T_SHAPE, (5, 4), False),
-        ("on-left-edge", T_SHAPE, (0, 5), False),
-        ("on-top-edge", T_SHAPE, (4, 6), False),
-        ("on-bottom-edge", T_SHAPE, (7, 2), False),
-        ("on-right-edge", T_SHAPE, (8, 5), False),
-        ("on-inner-corner", T_SHAPE, (6, 4), False),
-        ("outside-left", T_SHAPE, (-1, 5), True),
-        ("outside-right", T_SHAPE, (9, 5), True),
-        ("outside-below", T_SHAPE, (7, 1), True),
-        ("outside-above", T_SHAPE, (4, 9), True),
-        ("outside-diagonal", T_SHAPE, (9, 9), True),
-        ("just-left-of-stem", T_SHAPE, (5, 3), True),
-        ("just-below-top-bar", T_SHAPE, (3, 3), True),
-        ("just-above-bottom-stem", T_SHAPE, (7, 1), True),
-    ]
-
-    for name, polygon, point, expected in test_cases:
-        try:
-            actual = polygon_excludes(polygon, point)
-            assert actual == expected, f"{actual=}, {expected=}"
-        except Exception as e:
-            print(f"FAILED: {name}")
-            print(f"polygon_excludes({polygon}, {point})")
-            print(repr(e))
-            print_grid(polygon, poi=point)
-            exit(1)
-
-
-def is_valid(polygon: list[Coord], a: Coord, b: Coord):
-    """Returns True if the rect formed by a & b lines within vertices"""
-
-    # The rect<a,b> will be valid if every vertex is on / outside the rect
-    # ie: If any vertex is inside the rect, it is invalid
-
-    rect = (
-        (min(a[X], b[X]), min(a[Y], b[Y])),
-        (min(a[X], b[X]), max(a[Y], b[Y])),
-        (max(a[X], b[X]), min(a[Y], b[Y])),
-        (max(a[X], b[X]), max(a[Y], b[Y])),
-    )
-
-    for vertex in polygon:
-        if vertex in rect:
-            continue
-
-        is_inside = rect_contains(a, b, vertex)
-
-        if DEBUG and is_inside:
-            print_grid(polygon, rect=rect, poi=vertex)
-            print(f"{is_inside=}")
-            input(">>>")
-
-        if is_inside:
+    if is_horizontal(a1, a2):
+        if is_horizontal(b1, b2):
+            # We only want to check orthogonal lines
             return False
 
-    for vertex in rect:
-        if vertex in polygon:
-            continue
+        return _helper(X=X, Y=Y)
 
-        is_outside = polygon_excludes(polygon, vertex)
-
-        if DEBUG and is_outside:
-            print_grid(polygon, rect=rect, poi=vertex)
-            print(f"{is_outside=}")
-            input(">>>")
-
-        if is_outside:
+    else:
+        if not is_horizontal(b1, b2):
+            # We only want to check orthogonal lines
             return False
 
-    if DEBUG:
-        print_grid(polygon, rect=rect)
-        print(f"area={area(a, b)}")
-        input(">>>")
-
-    return True
+        return _helper(X=Y, Y=X)
 
 
-def is_valid_naive(grid: list[list[Tile]], a: Coord, b: Coord):
-    x_min = min(a[X], b[X])
-    x_max = max(a[X], b[X])
-    y_min = min(a[Y], b[Y])
-    y_max = max(a[Y], b[Y])
+def find_intersecting_lines(
+    red_tiles: list[Coord], edge: tuple[Coord, Coord]
+) -> list[tuple[Coord, Coord]]:
+    intersecting_lines = []
 
-    for row in range(y_min, y_max + 1):
-        for col in range(x_min, x_max + 1):
-            try:
-                if grid[row][col] == Tile.PLAIN:
-                    return False
-            except IndexError as e:
-                e.add_note(f"{x=} {y=}")
-                e.add_note(f"{a=} {b=}")
-                e.add_note(f"{len(grid)=}")
-                e.add_note(f"{len(grid[0])=}")
-                raise
+    for i in range(len(red_tiles)):
+        p1 = red_tiles[i]
+        p2 = red_tiles[(i + 1) % len(red_tiles)]
+        e = (p1, p2)
+
+        if do_lines_intersect(edge, e) is True:
+            intersecting_lines.append(e)
+
+    return intersecting_lines
+
+
+def is_valid(red_tiles: list[Coord], rect: tuple[Coord, Coord]) -> bool:
+    # if rect == ((7, 1), (2, 3)):
+    #     breakpoint()
+
+    top = max(p[Y] for p in rect)
+    bottom = min(p[Y] for p in rect)
+    left = min(p[X] for p in rect)
+    right = max(p[X] for p in rect)
+
+    # Top Edge
+    edge = ((left, top), (right, top))
+    lines = find_intersecting_lines(red_tiles, edge)
+    # Validate that no intersecting line has a point below the edge
+    if lines:
+        min_y = min(min(p[Y] for p in lines))
+        if min_y < top:
+            return False
+
+    # print_grid([(left, top), (right, top), (left, bottom), (right, bottom)], rect=[(left, top), (left, top)])
+
+    # Bottom Edge
+    edge = ((left, bottom), (right, bottom))
+    lines = find_intersecting_lines(red_tiles, edge)
+    # Validate that no intersecting line has a point above the edge
+    if lines:
+        max_y = max(max(p[Y] for p in lines))
+        if max_y > bottom:
+            return False
+
+    # Left Edge
+    edge = ((left, top), (left, bottom))
+    lines = find_intersecting_lines(red_tiles, edge)
+    # Validate that no intersecting line has a point right of the edge
+    if lines:
+        max_x = max(max(p[X] for p in lines))
+        if max_x > left:
+            return False
+
+    # Right Edge
+    edge = ((right, top), (right, bottom))
+    lines = find_intersecting_lines(red_tiles, edge)
+    # Validate that no intersecting line has a point left of the edge
+    if lines:
+        min_x = min(min(p[X] for p in lines))
+        if min_x < right:
+            return False
 
     return True
 
@@ -402,12 +209,10 @@ def iterate(nums: list[Coord]):
             yield (i, j)
 
 
-def main(lines: list[str]):
+def solve(lines: list[str]):
     red_tiles: list[Coord] = [
         (int(num[X]), int(num[Y])) for line in lines if (num := line.split(","))
     ]
-
-    grid = build_grid(red_tiles)
 
     max_area = 0
     max_valid_area = 0
@@ -421,18 +226,165 @@ def main(lines: list[str]):
         max_area = max(max_area, curr_area)
 
         if curr_area > max_valid_area:
-            if is_valid_naive(grid, a, b):
+            valid = is_valid(red_tiles, (a, b))
+            if valid:
                 max_valid_area = curr_area
+            if DEBUG:
+                print_grid(red_tiles, (a, b))
+                print(f"is_valid(({a}, {b})) = {valid}")
+                print(f"{max_valid_area=}")
+                input(">>>")
 
     return max_area, max_valid_area
 
 
-if __name__ == "__main__":
-    # test_rect_contains()
-    # test_polygon_excludes()
+def main():
+    test_rect_contains()
+    test_do_lines_intersect()
 
     with open("input-9.txt") as f:
         lines = f.readlines()
-        ans = main(lines)
+        ans = solve(lines)
         print(f"Answer: {ans}")
         assert ans[1] < 2536218224  # too high
+        assert ans[1] < 2274001535  # too high
+
+
+def test_rect_contains():
+    test_cases: list[tuple[str, Coord, Coord, Coord, bool]] = [
+        # ─────────────────────────────────────────────
+        # Strictly inside
+        # ─────────────────────────────────────────────
+        ("inside-center", (0, 0), (10, 10), (5, 5), True),
+        ("inside-offset", (2, 3), (8, 9), (4, 6), True),
+        # ─────────────────────────────────────────────
+        # On edges (strict containment → False)
+        # ─────────────────────────────────────────────
+        ("on-left-edge", (0, 0), (10, 10), (0, 5), True),
+        ("on-right-edge", (0, 0), (10, 10), (10, 5), True),
+        ("on-bottom-edge", (0, 0), (10, 10), (5, 0), True),
+        ("on-top-edge", (0, 0), (10, 10), (5, 10), True),
+        # ─────────────────────────────────────────────
+        # On corners
+        # ─────────────────────────────────────────────
+        ("on-bottom-left-corner", (0, 0), (10, 10), (0, 0), True),
+        ("on-top-right-corner", (0, 0), (10, 10), (10, 10), True),
+        # ─────────────────────────────────────────────
+        # Outside rectangle
+        # ─────────────────────────────────────────────
+        ("outside-left", (0, 0), (10, 10), (-1, 5), False),
+        ("outside-right", (0, 0), (10, 10), (11, 5), False),
+        ("outside-below", (0, 0), (10, 10), (5, -1), False),
+        ("outside-above", (0, 0), (10, 10), (5, 11), False),
+        ("outside-diagonal", (0, 0), (10, 10), (11, 11), False),
+        # ─────────────────────────────────────────────
+        # Reversed rectangle points
+        # ─────────────────────────────────────────────
+        ("inside-reversed-rect", (10, 10), (0, 0), (5, 5), True),
+        ("edge-reversed-rect", (10, 10), (0, 0), (0, 5), True),
+        # ─────────────────────────────────────────────
+        # Degenerate rectangles
+        # ─────────────────────────────────────────────
+        ("degenerate-zero-width", (5, 0), (5, 10), (5, 5), True),
+        ("degenerate-zero-height", (0, 5), (10, 5), (5, 5), True),
+        ("degenerate-point-rect", (5, 5), (5, 5), (5, 5), True),
+    ]
+
+    for name, a, b, c, expected in test_cases:
+        try:
+            actual = rect_contains(a, b, c)
+            assert actual == expected, f"{actual=}, {expected=}"
+        except Exception as e:
+            print(f"FAILED: {name}")
+            print(f"rect_contains({a}, {b}, {c})")
+            print(repr(e))
+            print_grid([a, b], rect=(a, b), poi=c)
+            exit(1)
+
+
+def test_do_lines_intersect():
+    test_cases: list[tuple[str, tuple[Coord, Coord], tuple[Coord, Coord], bool]] = [
+        # ─────────────────────────────────────────────
+        # Horizontal line1, Vertical line2 — intersect
+        # ─────────────────────────────────────────────
+        ("hv-proper-intersection", ((0, 5), (10, 5)), ((5, 0), (5, 10)), True),
+        (
+            "hv-intersection-at-line2-endpoint",
+            ((0, 5), (10, 5)),
+            ((5, 5), (5, 10)),
+            True,
+        ),
+        # ─────────────────────────────────────────────
+        # Horizontal line1, Vertical line2 — no intersect
+        # ─────────────────────────────────────────────
+        ("hv-miss-x-outside", ((0, 5), (10, 5)), ((11, 0), (11, 10)), False),
+        ("hv-miss-y-above", ((0, 5), (10, 5)), ((5, 6), (5, 10)), False),
+        ("hv-miss-y-below", ((0, 5), (10, 5)), ((5, 0), (5, 4)), False),
+        # ─────────────────────────────────────────────
+        # Endpoint handling (line1 endpoints excluded)
+        # ─────────────────────────────────────────────
+        (
+            "hv-touching-line1-left-endpoint",
+            ((0, 5), (10, 5)),
+            ((0, 0), (0, 10)),
+            False,
+        ),
+        (
+            "hv-touching-line1-right-endpoint",
+            ((0, 5), (10, 5)),
+            ((10, 0), (10, 10)),
+            False,
+        ),
+        # ─────────────────────────────────────────────
+        # Vertical line1, Horizontal line2 — intersect
+        # ─────────────────────────────────────────────
+        ("vh-proper-intersection", ((5, 0), (5, 10)), ((0, 5), (10, 5)), True),
+        (
+            "vh-intersection-at-line2-endpoint",
+            ((5, 0), (5, 10)),
+            ((5, 5), (10, 5)),
+            True,
+        ),
+        # ─────────────────────────────────────────────
+        # Vertical line1, Horizontal line2 — no intersect
+        # ─────────────────────────────────────────────
+        ("vh-miss-x-left", ((5, 0), (5, 10)), ((0, 5), (4, 5)), False),
+        ("vh-miss-x-right", ((5, 0), (5, 10)), ((6, 5), (10, 5)), False),
+        (
+            "vh-touching-line1-bottom-endpoint",
+            ((5, 0), (5, 10)),
+            ((0, 0), (10, 0)),
+            False,
+        ),
+        (
+            "vh-touching-line1-top-endpoint",
+            ((5, 0), (5, 10)),
+            ((0, 10), (10, 10)),
+            False,
+        ),
+        # ─────────────────────────────────────────────
+        # Parallel lines (should always be False)
+        # ─────────────────────────────────────────────
+        ("parallel-horizontal", ((0, 5), (10, 5)), ((0, 6), (10, 6)), False),
+        ("parallel-vertical", ((5, 0), (5, 10)), ((6, 0), (6, 10)), False),
+        # ─────────────────────────────────────────────
+        # Reversed point order (robustness)
+        # ─────────────────────────────────────────────
+        ("hv-reversed-line1", ((10, 5), (0, 5)), ((5, 0), (5, 10)), True),
+        ("vh-reversed-line2", ((5, 0), (5, 10)), ((10, 5), (0, 5)), True),
+    ]
+
+    for name, line1, line2, expected in test_cases:
+        try:
+            actual = do_lines_intersect(line1, line2)
+            assert actual == expected, f"{actual=}, {expected=}"
+        except Exception as e:
+            print(f"FAILED: {name}")
+            print(f"do_lines_intersect({line1}, {line2})")
+            print(repr(e))
+            print_grid(list(line1), line2)
+            exit(1)
+
+
+if __name__ == "__main__":
+    main()
