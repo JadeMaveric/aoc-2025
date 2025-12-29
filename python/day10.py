@@ -1,3 +1,4 @@
+import pulp
 from tqdm import tqdm
 
 SEQUENCE_LIMIT = 100
@@ -106,42 +107,27 @@ def find_minimum_init_sequence(m: Machine):
 
 
 def find_minimum_joltage_sequence(m: Machine):
-    seen = set[tuple[int, ...]]()
-    queue = list[tuple[int, tuple[int, ...]]]()
-    joltage = tuple(0 for _ in m.joltage)
-    nodes_checked = 0
+    prob = pulp.LpProblem(sense=pulp.LpMinimize)
 
-    if joltage == m.joltage:
-        return 0
+    x = [
+        pulp.LpVariable(f"x_{i}", lowBound=0, cat=pulp.const.LpInteger)
+        for i in range(len(m.buttons))
+    ]
 
-    seen.add(joltage)
-    queue.append((1, joltage))
+    # Add the objective function to the solver
+    prob += sum(x)
 
-    while queue:
-        depth, joltage = queue.pop(0)
+    # Generate constraints
+    for idx, rhs in enumerate(m.joltage):
+        lhs = 0
+        for jdx, btn in enumerate(m.buttons):
+            if idx in btn:
+                lhs += x[jdx]
+        prob += lhs == rhs
 
-        for btn in m.buttons:
-            next_joltage = increment_joltage(joltage, btn)
-            nodes_checked += 1
+    prob.solve()
 
-            if next_joltage == m.joltage:
-                print("Nodes checked (part 2): ", nodes_checked)
-                return depth
-
-            if is_joltage_exceeded(joltage, m.joltage):
-                continue
-
-            if next_joltage in seen:
-                continue
-
-            seen.add(next_joltage)
-            queue.append((depth + 1, next_joltage))
-            # print(len(queue), (joltage, 2) next_joltage)
-
-        # if len(queue) > 10:
-        #     break
-
-    raise AssertionError("Count not find any sequence to achieve desired joltage")
+    return sum(v.value() or 0 for v in x)
 
 
 def solve(lines: list[str]):
