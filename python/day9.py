@@ -4,7 +4,7 @@ from typing import Optional
 from rich import print
 from tqdm import tqdm
 
-FILE = "test-9.txt"
+FILE = "input-9.txt"
 DEBUG = True
 
 
@@ -74,6 +74,42 @@ def rect_contains(a: Coord, b: Coord, c: Coord):
     return True
 
 
+def polygon_excludes(polygon: list[Coord], p: Coord):
+    """Returns True if p is strictly outside the polygon"""
+
+    outside = True
+
+    # Count by drawing a line towards the right
+    for i in range(len(polygon)):
+        p1 = polygon[i]
+        p2 = polygon[(i + 1) % len(polygon)]
+
+        # Point is on the line segment
+        if min(p1[Y], p2[Y]) <= p[Y] <= max(p1[Y], p2[Y]):
+            if min(p1[X], p2[X]) <= p[X] <= max(p1[X], p2[X]):
+                return False
+
+        # Point is parallel to this edge
+        if is_horizontal(p1, p2):
+            continue
+
+        # Point is already past this edge
+        if p[X] > p1[X]:
+            continue
+
+        # Point is above the edge
+        if p[Y] >= max(p1[Y], p2[Y]):
+            continue
+
+        # Point is below the edge
+        if p[Y] < min(p1[Y], p2[Y]):
+            continue
+
+        outside = not outside
+
+    return outside
+
+
 def build_rect_coords(a: Coord, b: Coord) -> tuple[Coord, Coord, Coord, Coord]:
     return ((a[0], a[1]), (a[0], b[1]), (b[0], a[1]), (b[0], b[1]))
 
@@ -85,6 +121,18 @@ def is_line(a: Coord, b: Coord) -> bool:
     right = max(a[X], b[X])
 
     return (top == bottom) or (left == right)
+
+
+def rect_center(a: Coord, b: Coord) -> Coord:
+    top = max(a[Y], b[Y])
+    bottom = min(a[Y], b[Y])
+    left = min(a[X], a[X])
+    right = max(a[X], b[X])
+
+    mid_x = (left + right) // 2
+    mid_y = (bottom + top) // 2
+
+    return (mid_x, mid_y)
 
 
 def print_grid(
@@ -288,27 +336,14 @@ def is_valid(red_tiles: list[Coord], rect: tuple[Coord, Coord]) -> bool:
     left_edge = ((left, bottom), (left, top))
 
     is_line = (top == bottom) or (left == right)
+    mid_point = rect_center(*rect)
 
     for poly_edge in edges(red_tiles):
-        if not is_line:
-            for rect_edge in (top_edge, bottom_edge, left_edge, right_edge):
-                is_common = have_common_segment(rect_edge, poly_edge)
-                if is_common:
-                    if Direction.of_edge(rect_edge) != Direction.of_edge(poly_edge):
-                        # print(f"{red_tiles=}")
-                        # print(f"{rect=}")
-                        # print(f"{top=}; {bottom=}; {left=}; {right=}")
-                        # print(f"Checking: {rect_edge=}; {poly_edge=}")
-                        # print(f"{is_common=}")
-                        # print("rect_dir", repr(Direction.of_edge(rect_edge)))
-                        # print("poly_dir", repr(Direction.of_edge(poly_edge)))
-                        # print_grid(red_tiles, rect_edge, marked=[*poly_edge])
-                        # input(">>>")
-                        return False
-
+        no_intersections = True
         # Top Edge
         # Validate that no intersecting line has a point below the edge
         if do_lines_intersect(top_edge, poly_edge):
+            no_intersections = False
             min_y = min(p[Y] for p in poly_edge)
             if min_y < top:
                 return False
@@ -316,6 +351,7 @@ def is_valid(red_tiles: list[Coord], rect: tuple[Coord, Coord]) -> bool:
         # Bottom Edge
         # Validate that no intersecting line has a point above the edge
         if do_lines_intersect(bottom_edge, poly_edge):
+            no_intersections = False
             max_y = max(p[Y] for p in poly_edge)
             if max_y > bottom:
                 return False
@@ -323,6 +359,7 @@ def is_valid(red_tiles: list[Coord], rect: tuple[Coord, Coord]) -> bool:
         # Left Edge
         # Validate that no intersecting line has a point right of the edge
         if do_lines_intersect(left_edge, poly_edge):
+            no_intersections = False
             max_x = max(p[X] for p in poly_edge)
             if max_x > left:
                 return False
@@ -330,8 +367,13 @@ def is_valid(red_tiles: list[Coord], rect: tuple[Coord, Coord]) -> bool:
         # Right Edge
         # Validate that no intersecting line has a point left of the edge
         if do_lines_intersect(right_edge, poly_edge):
+            no_intersections = False
             min_x = min(p[X] for p in poly_edge)
             if min_x < right:
+                return False
+
+        if no_intersections and not is_line:
+            if polygon_excludes(red_tiles, mid_point):
                 return False
 
     return True
@@ -376,6 +418,7 @@ def solve(lines: list[str]):
 
 def main():
     test_rect_contains()
+    test_polygon_excludes()
     test_do_lines_intersect()
     test_is_valid()
 
@@ -530,6 +573,97 @@ def test_do_lines_intersect():
             exit(1)
 
 
+def test_polygon_excludes():
+    # Axis-aligned square
+    SQUARE = [(0, 0), (10, 0), (10, 10), (0, 10)]
+
+    # Rectangle not at origin
+    RECT = [(5, 5), (15, 5), (15, 12), (5, 12)]
+
+    # Concave "L" shape
+    CONCAVE = [(0, 0), (6, 0), (6, 2), (2, 2), (2, 6), (0, 6)]
+
+    T_SHAPE = [(0, 4), (0, 6), (6, 6), (6, 8), (8, 8), (8, 2), (6, 2), (6, 4)]
+
+    test_cases: list[tuple[str, list[Coord], Coord, bool]] = [
+        # ─────────────────────────────────────────────
+        # Square — inside
+        # ─────────────────────────────────────────────
+        ("square-inside-center", SQUARE, (5, 5), False),
+        ("square-inside-offset", SQUARE, (1, 9), False),
+        # ─────────────────────────────────────────────
+        # Square — edges (strictly outside)
+        # ─────────────────────────────────────────────
+        ("square-on-left-edge", SQUARE, (0, 5), False),
+        ("square-on-right-edge", SQUARE, (10, 5), False),
+        ("square-on-bottom-edge", SQUARE, (5, 0), False),
+        ("square-on-top-edge", SQUARE, (5, 10), False),
+        # ─────────────────────────────────────────────
+        # Square — corners
+        # ─────────────────────────────────────────────
+        ("square-on-bottom-left-corner", SQUARE, (0, 0), False),
+        ("square-on-top-right-corner", SQUARE, (10, 10), False),
+        # ─────────────────────────────────────────────
+        # Square — outside
+        # ─────────────────────────────────────────────
+        ("square-outside-left", SQUARE, (-1, 5), True),
+        ("square-outside-right", SQUARE, (11, 5), True),
+        ("square-outside-below", SQUARE, (5, -1), True),
+        ("square-outside-above", SQUARE, (5, 11), True),
+        ("square-outside-diagonal", SQUARE, (12, 12), True),
+        # ─────────────────────────────────────────────
+        # Rectangle — translated
+        # ─────────────────────────────────────────────
+        ("rect-inside", RECT, (10, 8), False),
+        ("rect-outside-left", RECT, (4, 8), True),
+        ("rect-on-edge", RECT, (5, 8), False),
+        # ─────────────────────────────────────────────
+        # Concave polygon
+        # ─────────────────────────────────────────────
+        ("concave-inside-main-area", CONCAVE, (1, 1), False),
+        ("concave-inside-upper-arm", CONCAVE, (1, 5), False),
+        ("concave-inside-right-arm", CONCAVE, (5, 1), False),
+        ("concave-hole-area", CONCAVE, (3, 3), True),
+        ("concave-on-inner-corner", CONCAVE, (2, 2), False),
+        ("concave-outside", CONCAVE, (7, 3), True),
+        ("concave-left-edge", CONCAVE, (0, 2), False),
+        # ----------------------------------------------
+        ("T-stem", T_SHAPE, (3, 6), False),
+        ("inside-top-bar-left", T_SHAPE, (1, 5), False),
+        ("inside-top-bar-center", T_SHAPE, (3, 5), False),
+        ("inside-top-bar-right-edge-adjacent", T_SHAPE, (5, 5), False),
+        ("inside-stem-center", T_SHAPE, (7, 5), False),
+        ("inside-stem-lower", T_SHAPE, (7, 3), False),
+        ("inside-stem-upper", T_SHAPE, (7, 7), False),
+        ("inside-concave-hole", T_SHAPE, (6, 5), False),
+        ("inside-concave-hole-offset", T_SHAPE, (5, 4), False),
+        ("on-left-edge", T_SHAPE, (0, 5), False),
+        ("on-top-edge", T_SHAPE, (4, 6), False),
+        ("on-bottom-edge", T_SHAPE, (7, 2), False),
+        ("on-right-edge", T_SHAPE, (8, 5), False),
+        ("on-inner-corner", T_SHAPE, (6, 4), False),
+        ("outside-left", T_SHAPE, (-1, 5), True),
+        ("outside-right", T_SHAPE, (9, 5), True),
+        ("outside-below", T_SHAPE, (7, 1), True),
+        ("outside-above", T_SHAPE, (4, 9), True),
+        ("outside-diagonal", T_SHAPE, (9, 9), True),
+        ("just-left-of-stem", T_SHAPE, (5, 3), True),
+        ("just-below-top-bar", T_SHAPE, (3, 3), True),
+        ("just-above-bottom-stem", T_SHAPE, (7, 1), True),
+    ]
+
+    for name, polygon, point, expected in test_cases:
+        try:
+            actual = polygon_excludes(polygon, point)
+            assert actual == expected, f"{actual=}, {expected=}"
+        except Exception as e:
+            print(f"FAILED: {name}")
+            print(f"polygon_excludes({polygon}, {point})")
+            print(repr(e))
+            print_grid(polygon, poi=point)
+            exit(1)
+
+
 def test_is_valid():
     test_cases = [
         (
@@ -664,7 +798,10 @@ def test_is_valid():
                 print(repr(e))
                 print(f"{red_tiles=}")
                 print(f"{rect=}")
-                print_grid(red_tiles, rect, marked=marked)
+                mid_point = rect_center(*rect)
+                print(f"{mid_point=}")
+                print(f"in_polygon={not polygon_excludes(red_tiles, mid_point)}")
+                print_grid(red_tiles, rect, marked=marked + [mid_point])
                 exit(1)
 
 
