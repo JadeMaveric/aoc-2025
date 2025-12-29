@@ -4,7 +4,7 @@ from typing import Optional
 from rich import print
 from tqdm import tqdm
 
-FILE = "input-9.txt"
+FILE = "test-9.txt"
 DEBUG = True
 
 
@@ -292,7 +292,6 @@ def is_valid(red_tiles: list[Coord], rect: tuple[Coord, Coord]) -> bool:
     for poly_edge in edges(red_tiles):
         if not is_line:
             for rect_edge in (top_edge, bottom_edge, left_edge, right_edge):
-                continue
                 is_common = have_common_segment(rect_edge, poly_edge)
                 if is_common:
                     if Direction.of_edge(rect_edge) != Direction.of_edge(poly_edge):
@@ -376,9 +375,9 @@ def solve(lines: list[str]):
 
 
 def main():
-    # test_rect_contains()
-    # test_do_lines_intersect()
-    # test_is_valid()
+    test_rect_contains()
+    test_do_lines_intersect()
+    test_is_valid()
 
     if FILE == "input-9.txt":
         # To prevent me from accidentally running
@@ -392,9 +391,7 @@ def main():
         print(f"Answer: {ans}")
         if FILE == "input-9.txt":
             assert ans[0] == 4777409595
-            assert ans[1] < 2536218224  # too high
-            assert ans[1] < 2274001535  # too high
-            assert ans[1] > 431155872  # too low
+            assert ans[1] == 1473551379
 
 
 def test_rect_contains():
@@ -572,16 +569,33 @@ def test_is_valid():
             ],
         ),
         (
-            "O",
+            "plus",
             [
-                ".....t**u.1*2......",
-                "...r*s**v*0*3*4....",
-                ".p*q**********5*6..",
-                ".*******i*h*****7..",
-                ".********.******a..",
-                ".o*n*****.****c*b..",
-                "...m*l***.**e*d....",
-                ".....k**j.g*f......",
+                "............",
+                "....1**2....",
+                "....****....",
+                ".b**c**3**4.",
+                ".**********.",
+                ".a**9**6**5.",
+                "....****....",
+                "....8**7....",
+                ".........",
+            ],
+        ),
+        (
+            "inverted-plus",
+            [
+                "................",
+                ".1****2..d****e.",
+                ".******..******.",
+                ".**4**3..c**b**.",
+                ".***........***.",
+                ".***........***.",
+                ".**5**6..9**a**.",
+                ".******..******.",
+                ".*****7**8*****.",
+                ".g************f.",
+                "................",
             ],
         ),
     ]
@@ -627,8 +641,6 @@ def test_is_valid():
         return True, []
 
     for name, grid in test_cases:
-        if name != "O":
-            continue
         red_tiles = extract_arguments(grid)
         # print_grid(red_tiles)
         # exit(0)
