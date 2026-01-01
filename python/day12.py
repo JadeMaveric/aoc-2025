@@ -19,6 +19,7 @@
 import copy
 import random
 from dataclasses import dataclass, field
+from enum import IntFlag
 from typing import Literal
 
 from rich import print, traceback
@@ -26,7 +27,14 @@ from rich.color import ANSI_COLOR_NAMES
 
 traceback.install(show_locals=True)
 
-DEBUG_MODE = 0
+
+class DebugMode(IntFlag):
+    ALL_STEP = 1
+    VALID_STEP = 2
+    FINAL_STEP = 4
+
+
+DEBUG_MODE = DebugMode.VALID_STEP
 
 SHAPE_SIZE = 3  # 3x3 grid
 COLOR_BG = "grey37"
@@ -170,6 +178,19 @@ def parse(lines: list[str]):
     return shapes, regions
 
 
+def get_max_coord(a: ShapeCoord, b: ShapeCoord) -> ShapeCoord:
+    if a.rotation > b.rotation:
+        return a
+
+    if a.row > b.row:
+        return a
+
+    if a.col > b.col:
+        return a
+
+    return b
+
+
 def get_next_coord(region: Region, coord: ShapeCoord):
     # Try to increment in the following order
     # 1. First increment col
@@ -238,6 +259,8 @@ def do_all_blocks_fit(region: Region, shapes: list[Shape], init_state: State) ->
     stack: list[State] = []
     stack.append(init_state)
 
+    ops = 0
+
     while stack:
         state = stack.pop()
 
@@ -250,16 +273,35 @@ def do_all_blocks_fit(region: Region, shapes: list[Shape], init_state: State) ->
         else:
             # No misplaced blocks, this means that all fit
             print(f"[{COLOR_WARN}]WARN: No misplaced blocks found")
+            print(f"Total Operations: {ops}")
+
+            if DEBUG_MODE & DebugMode.FINAL_STEP:
+                coords = list(state)
+                print_grid(region, shapes, [c[1] for c in coords if c[0]])
+                if mode := input(">>>"):
+                    DEBUG_MODE = DEBUG_MODE ^ int(mode)
+
             return True
+
+        # If the previous block is the same shape as the current one
+        # then there's no point checking positions before the prev block
+        prev_coord = state[idx - 1][1] if idx > 0 else None
+        if prev_coord and prev_coord.shape_idx == coord.shape_idx:
+            max_coord = get_max_coord(coord, prev_coord)
+            if max_coord != coord:
+                coord.row = max_coord.row
+                coord.col = max_coord.col
+                coord.rotation = max_coord.rotation
 
         next_coord = get_next_coord(region, coord)
 
         while next_coord and not does_block_fit(region, shapes, state, next_coord):
+            ops += 1
             next_coord = get_next_coord(region, next_coord)
             if not next_coord:
                 break
 
-            if (DEBUG_MODE & 2) and next_coord:
+            if (DEBUG_MODE & DebugMode.ALL_STEP) and next_coord:
                 coords = list(state)
                 coords[idx] = (True, next_coord)
                 print_grid(region, shapes, [c[1] for c in coords if c[0]])
@@ -288,7 +330,7 @@ def do_all_blocks_fit(region: Region, shapes: list[Shape], init_state: State) ->
                 next_state[i] = False, coord
             stack.append(tuple(next_state))
 
-        if (DEBUG_MODE & 1) and next_coord:
+        if (DEBUG_MODE & DebugMode.VALID_STEP) and next_coord:
             coords = list(state)
             coords[idx] = (True, next_coord)
             # print(f"{len(stack)=}")
@@ -304,7 +346,7 @@ def solve(lines: list[str]):
 
     acc = 0
 
-    regions = [regions[2]]
+    regions = [regions[1]]
 
     for region in regions:
         shape_counts = region[1]
