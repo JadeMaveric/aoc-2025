@@ -48,18 +48,32 @@ TILE_COLORS = [
     if not any(color.startswith(bc) for bc in BLACKLISTED_TILE_COLORS)
 ]
 
-Shape = list[str]
 Region = tuple[tuple[int, int], list[int]]  # (width, height, requirement)
 Rotation = Literal[0, 90, 180, 270]
+ROTATIONS: tuple[Rotation, ...] = (0, 90, 180, 270)
 Coord = tuple[int, int, Rotation]  # (row, col, rotation)
 
 
 @dataclass
+class Shape:
+    blocks: list[str]
+    rotations: list[tuple[str, ...]] = field(init=False)
+
+    def __post_init__(self):
+        self.rotations = []
+
+        for r in ROTATIONS:
+            rotated = rotate_ccw(self, r)
+            if rotated not in self.rotations:
+                self.rotations.append(rotated)
+
+
+@dataclass
 class ShapeCoord:
-    shape_idx: int
+    shape: Shape  # pointer
     row: int
     col: int
-    rotation: Rotation
+    rotation_idx: int
     color: str = field(init=False)
 
     def __post_init__(self):
@@ -75,7 +89,10 @@ State = tuple[tuple[bool, ShapeCoord], ...]
 
 
 def print_shape(shape: Shape):
-    print("\n".join(shape))
+    # print("\n".join(shape.blocks))
+    # Print all rotations together
+    for row in zip(*shape.rotations):
+        print("\t".join(row))
 
 
 def print_region(region: Region):
@@ -88,15 +105,15 @@ def print_grid(region: Region, shapes: list[Shape], coords: list[ShapeCoord]):
     grid = [[f"[{COLOR_BG}]."] * col for _ in range(row)]
 
     for coord in coords:
-        shape = shapes[coord.shape_idx]
-        row, col, rotation = coord.row, coord.col, coord.rotation
+        shape = coord.shape
+        row, col, rotation_idx = coord.row, coord.col, coord.rotation_idx
         color = coord.color
 
-        shape = rotate_ccw(shape, rotation)
+        blocks = shape.rotations[rotation_idx]
 
-        for r in range(len(shape)):
-            for c in range(len(shape[r])):
-                shape_cell = shape[r][c]
+        for r in range(len(blocks)):
+            for c in range(len(blocks[r])):
+                shape_cell = blocks[r][c]
                 if shape_cell == "#":
                     grid_cell = grid[row + r][col + c]
                     if grid_cell.endswith("#"):
@@ -110,7 +127,7 @@ def print_grid(region: Region, shapes: list[Shape], coords: list[ShapeCoord]):
         print("")
 
 
-def rotate_ccw(shape: Shape, rotation: Rotation) -> Shape:
+def rotate_ccw(shape: Shape, rotation: Rotation) -> tuple[str, ...]:
     # for row in range(len(s)):
     #     for col in range(len(s[row])):
     #         _row = col
@@ -130,7 +147,7 @@ def rotate_ccw(shape: Shape, rotation: Rotation) -> Shape:
     #     (s[0][0], s[1][0], s[2][0]),
     # )
 
-    s = shape
+    s = shape.blocks
     for _ in range(rotation // 90):
         s = (
             (s[0][2], s[1][2], s[2][2]),
@@ -138,7 +155,7 @@ def rotate_ccw(shape: Shape, rotation: Rotation) -> Shape:
             (s[0][0], s[1][0], s[2][0]),
         )
 
-    return ["".join(row) for row in s]
+    return tuple("".join(row) for row in s)
 
 
 def parse(lines: list[str]):
@@ -147,7 +164,7 @@ def parse(lines: list[str]):
     shapes: list[Shape] = []
     regions: list[Region] = []
 
-    curr_shape: Shape = []
+    curr_blocks: list[str] = []
 
     for line in lines:
         if "x" in line:
@@ -158,12 +175,12 @@ def parse(lines: list[str]):
                 continue
 
             elif not line:
-                shapes.append(curr_shape)
-                curr_shape = []
+                shapes.append(Shape(blocks=curr_blocks))
+                curr_blocks = []
                 continue
 
             else:
-                curr_shape.append(line)
+                curr_blocks.append(line)
 
         elif parse_step == "regions":
             dimensions, shape_counts = line.split(":")
@@ -179,7 +196,7 @@ def parse(lines: list[str]):
 
 
 def get_max_coord(a: ShapeCoord, b: ShapeCoord) -> ShapeCoord:
-    if a.rotation > b.rotation:
+    if a.rotation_idx > b.rotation_idx:
         return a
 
     if a.row > b.row:
@@ -211,9 +228,9 @@ def get_next_coord(region: Region, coord: ShapeCoord, skip_row=False):
     if next_coord.row > (row - SHAPE_SIZE):
         next_coord.col = 0
         next_coord.row = 0
-        next_coord.rotation += 90  # type: ignore
+        next_coord.rotation_idx += 1
 
-    if next_coord.rotation > 270:
+    if next_coord.rotation_idx >= len(coord.shape.rotations):
         return None
 
     return next_coord
@@ -228,8 +245,8 @@ def does_block_fit(
 ) -> bool:
     """Checks if a block can fit into the grid"""
 
-    shape = shapes[block.shape_idx]
-    tiles = rotate_ccw(shape, block.rotation)
+    shape = block.shape
+    tiles = shape.rotations[block.rotation_idx]
 
     for r, row in enumerate(tiles):
         for c, cell in enumerate(row):
@@ -248,8 +265,8 @@ def does_row_fit(
     block: ShapeCoord,
     row_occupancy: list[int],
 ) -> bool:
-    shape = shapes[block.shape_idx]
-    tiles = rotate_ccw(shape, block.rotation)
+    shape = block.shape
+    tiles = shape.rotations[block.rotation_idx]
 
     for r, row in enumerate(tiles):
         pos_row = block.row + r
@@ -299,12 +316,12 @@ def do_all_blocks_fit(region: Region, shapes: list[Shape], init_state: State) ->
         # If the previous block is the same shape as the current one
         # then there's no point checking positions before the prev block
         prev_coord = state[idx - 1][1] if idx > 0 else None
-        if prev_coord and prev_coord.shape_idx == coord.shape_idx:
+        if prev_coord and prev_coord.shape == coord.shape:
             max_coord = get_max_coord(coord, prev_coord)
             if max_coord != coord:
                 coord.row = max_coord.row
                 coord.col = max_coord.col
-                coord.rotation = max_coord.rotation
+                coord.rotation_idx = max_coord.rotation_idx
 
         next_coord = get_next_coord(region, coord)
 
@@ -315,8 +332,8 @@ def do_all_blocks_fit(region: Region, shapes: list[Shape], init_state: State) ->
                 if not is_valid:
                     continue
 
-                shape = shapes[coord.shape_idx]
-                tiles = rotate_ccw(shape, coord.rotation)
+                shape = coord.shape
+                tiles = shape.rotations[coord.rotation_idx]
 
                 for r, row in enumerate(tiles):
                     for c, cell in enumerate(row):
@@ -363,7 +380,7 @@ def do_all_blocks_fit(region: Region, shapes: list[Shape], init_state: State) ->
                 _, coord = next_state[i]
                 coord.col = -1
                 coord.row = 0
-                coord.rotation = 0
+                coord.rotation_idx = 0
                 next_state[i] = False, coord
             stack.append(tuple(next_state))
 
@@ -391,7 +408,7 @@ def solve(lines: list[str]):
 
         for shape_idx, shape_count in enumerate(shape_counts):
             for _ in range(shape_count):
-                coord = ShapeCoord(shape_idx, 0, -1, 0)
+                coord = ShapeCoord(shapes[shape_idx], 0, -1, 0)
                 shape_coords.append(coord)
 
         if do_all_blocks_fit(region, shapes, tuple((False, c) for c in shape_coords)):
