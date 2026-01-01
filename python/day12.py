@@ -21,11 +21,17 @@ import random
 from dataclasses import dataclass, field
 from typing import Literal
 
-from rich import print
+from rich import print, traceback
 from rich.color import ANSI_COLOR_NAMES
+
+traceback.install(show_locals=True)
+
+DEBUG_MODE = 0
 
 SHAPE_SIZE = 3  # 3x3 grid
 COLOR_BG = "grey37"
+COLOR_OVERLAP = "red1"
+COLOR_WARN = "yellow3"
 
 BLACKLISTED_TILE_COLORS = ["grey", "gray"]
 TILE_COLORS = [
@@ -33,10 +39,9 @@ TILE_COLORS = [
     for color in ANSI_COLOR_NAMES.keys()
     if not any(color.startswith(bc) for bc in BLACKLISTED_TILE_COLORS)
 ]
-print(len(TILE_COLORS))
 
 Shape = list[str]
-Region = tuple[tuple[int, int], tuple[int, ...]]
+Region = tuple[tuple[int, int], list[int]]
 Rotation = Literal[0, 90, 180, 270]
 Coord = tuple[int, int, Rotation]  # (row, col, rotation)
 
@@ -52,23 +57,25 @@ class ShapeCoord:
     def __post_init__(self):
         self.color = random.choice(TILE_COLORS)
 
+    def copy(self):
+        return copy.copy(self)
+
+
+# State for backtracking
+# tuple<(is_valid, ShapeCoord)>
+State = tuple[tuple[bool, ShapeCoord], ...]
+
 
 def print_shape(shape: Shape):
     print("\n".join(shape))
 
 
-def print_region(
-    region: Region,
-):
+def print_region(region: Region):
     row, col = region[0]
     print(f"{col}x{row}: {' '.join(str(n) for n in region[1])}")
 
 
-def print_grid(
-    region: Region,
-    shapes: list[Shape],
-    coords: list[ShapeCoord],
-):
+def print_grid(region: Region, shapes: list[Shape], coords: list[ShapeCoord]):
     row, col = region[0]
     grid = [[f"[{COLOR_BG}]."] * col for _ in range(row)]
 
@@ -81,8 +88,13 @@ def print_grid(
 
         for r in range(len(shape)):
             for c in range(len(shape[r])):
-                if (cell := shape[r][c]) == "#":
-                    grid[row + r][col + c] = f"[{color}]{cell}"
+                shape_cell = shape[r][c]
+                if shape_cell == "#":
+                    grid_cell = grid[row + r][col + c]
+                    if grid_cell.endswith("#"):
+                        grid[row + r][col + c] = f"[{COLOR_OVERLAP}]#"
+                    else:
+                        grid[row + r][col + c] = f"[{color}]#"
 
     for row in grid:
         for cell in row:
@@ -149,7 +161,7 @@ def parse(lines: list[str]):
             dimensions, shape_counts = line.split(":")
             col, row = dimensions.split("x")
             dimensions = (int(row), int(col))
-            shape_counts = tuple(int(n) for n in shape_counts.split())
+            shape_counts = [int(n) for n in shape_counts.split()]
             regions.append((dimensions, shape_counts))
 
         else:
@@ -169,6 +181,8 @@ def get_next_coord(region: Region, coord: ShapeCoord):
 
     next_coord.col += 1
 
+    # Every shape in the input uses all 3 blocks
+    # in both directions. So they're always 3x3, never 2x3 etc
     if next_coord.col > (col - SHAPE_SIZE):
         next_coord.col = 0
         next_coord.row += 1
@@ -184,14 +198,105 @@ def get_next_coord(region: Region, coord: ShapeCoord):
     return next_coord
 
 
-def does_block_fit(rows: int, cols: int, occupied: list[Coord]):
+def does_block_fit(
+    region: Region, shapes: list[Shape], coords: State, block: ShapeCoord
+) -> bool:
     """Checks if a block can fit into the grid"""
-    pass
+
+    occupied: set[tuple[int, int]] = set()
+
+    for is_valid, coord in coords:
+        if not is_valid:
+            continue
+
+        shape = shapes[coord.shape_idx]
+        tiles = rotate_ccw(shape, coord.rotation)
+
+        for r, row in enumerate(tiles):
+            for c, cell in enumerate(row):
+                if cell == "#":
+                    pos = (coord.row + r, coord.col + c)
+                    occupied.add(pos)
+
+    shape = shapes[block.shape_idx]
+    tiles = rotate_ccw(shape, block.rotation)
+
+    for r, row in enumerate(tiles):
+        for c, cell in enumerate(row):
+            if cell == "#":
+                pos = (block.row + r, block.col + c)
+                if pos in occupied:
+                    return False
+
+    return True
 
 
-def do_all_blocks_fit(rows: int, cols: int, shapes: list[Shape]):
-    #
-    pass
+def do_all_blocks_fit(region: Region, shapes: list[Shape], init_state: State) -> bool:
+    global DEBUG_MODE
+    # TODO: Optimise using seen: Set<(shape_idx, row, col, rotation)>
+    # This is necessary since shapes can be repeated
+    stack: list[State] = []
+    stack.append(init_state)
+
+    while stack:
+        state = stack.pop()
+
+        # Find the first misplaced block
+        # print("")
+        for idx, (is_valid, coord) in enumerate(state):
+            if not is_valid:
+                # print(f"Checking shape: {idx=} {coord=}")
+                break
+        else:
+            # No misplaced blocks, this means that all fit
+            print(f"[{COLOR_WARN}]WARN: No misplaced blocks found")
+            return True
+
+        next_coord = get_next_coord(region, coord)
+
+        while next_coord and not does_block_fit(region, shapes, state, next_coord):
+            next_coord = get_next_coord(region, next_coord)
+            if not next_coord:
+                break
+
+            if (DEBUG_MODE & 2) and next_coord:
+                coords = list(state)
+                coords[idx] = (True, next_coord)
+                print_grid(region, shapes, [c[1] for c in coords if c[0]])
+                if mode := input(">>>"):
+                    DEBUG_MODE = DEBUG_MODE ^ int(mode)
+
+        if next_coord:
+            # print(f"Found valid position! {next_coord}")
+            next_state = list(state)
+            next_state[idx] = (True, next_coord)
+            stack.append(tuple(next_state))
+        elif idx == 0:
+            # Nothing more to backtrack
+            # print("Uh oh, no more pieces to play with.")
+            return False
+        else:
+            # print("Couldn't find position, undoing previous.")
+            next_state = list(state)
+            parent_block = next_state[idx - 1][1]
+            next_state[idx - 1] = (False, parent_block)
+            for i in range(idx, len(state)):
+                _, coord = next_state[i]
+                coord.col = -1
+                coord.row = 0
+                coord.rotation = 0
+                next_state[i] = False, coord
+            stack.append(tuple(next_state))
+
+        if (DEBUG_MODE & 1) and next_coord:
+            coords = list(state)
+            coords[idx] = (True, next_coord)
+            # print(f"{len(stack)=}")
+            print_grid(region, shapes, [c[1] for c in coords if c[0]])
+            if mode := input(">>>"):
+                DEBUG_MODE = DEBUG_MODE ^ int(mode)
+
+    return False
 
 
 def solve(lines: list[str]):
@@ -199,25 +304,19 @@ def solve(lines: list[str]):
 
     acc = 0
 
+    regions = [regions[2]]
+
     for region in regions:
-        row, col = region[0]
         shape_counts = region[1]
+        shape_coords: list[ShapeCoord] = []
 
-        eligible_shapes: list[Shape] = []
-        for idx, shape in enumerate(shapes):
-            count = shape_counts[idx]
-            eligible_shapes.extend([shape] * count)
+        for shape_idx, shape_count in enumerate(shape_counts):
+            for _ in range(shape_count):
+                coord = ShapeCoord(shape_idx, 0, -1, 0)
+                shape_coords.append(coord)
 
-        if do_all_blocks_fit(row, col, eligible_shapes):
+        if do_all_blocks_fit(region, shapes, tuple((False, c) for c in shape_coords)):
             acc += 1
-
-        coord = ShapeCoord(4, 0, 0, 0)
-        print_grid(region, shapes, [coord])
-        while coord := get_next_coord(region, coord):
-            input(">>>")
-            print_grid(region, shapes, [coord])
-
-        break
 
     return acc
 
