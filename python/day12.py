@@ -34,7 +34,7 @@ class DebugMode(IntFlag):
     FINAL_STEP = 4
 
 
-DEBUG_MODE = DebugMode.VALID_STEP
+DEBUG_MODE = DebugMode(0)
 
 SHAPE_SIZE = 3  # 3x3 grid
 COLOR_BG = "grey37"
@@ -49,7 +49,7 @@ TILE_COLORS = [
 ]
 
 Shape = list[str]
-Region = tuple[tuple[int, int], list[int]]
+Region = tuple[tuple[int, int], list[int]]  # (width, height, requirement)
 Rotation = Literal[0, 90, 180, 270]
 Coord = tuple[int, int, Rotation]  # (row, col, rotation)
 
@@ -191,7 +191,7 @@ def get_max_coord(a: ShapeCoord, b: ShapeCoord) -> ShapeCoord:
     return b
 
 
-def get_next_coord(region: Region, coord: ShapeCoord):
+def get_next_coord(region: Region, coord: ShapeCoord, skip_row=False):
     # Try to increment in the following order
     # 1. First increment col
     # 2. Increment row, roll over col
@@ -204,7 +204,7 @@ def get_next_coord(region: Region, coord: ShapeCoord):
 
     # Every shape in the input uses all 3 blocks
     # in both directions. So they're always 3x3, never 2x3 etc
-    if next_coord.col > (col - SHAPE_SIZE):
+    if skip_row or next_coord.col > (col - SHAPE_SIZE):
         next_coord.col = 0
         next_coord.row += 1
 
@@ -220,24 +220,13 @@ def get_next_coord(region: Region, coord: ShapeCoord):
 
 
 def does_block_fit(
-    region: Region, shapes: list[Shape], coords: State, block: ShapeCoord
+    region: Region,
+    shapes: list[Shape],
+    coords: State,
+    block: ShapeCoord,
+    occupied: set[tuple[int, int]],
 ) -> bool:
     """Checks if a block can fit into the grid"""
-
-    occupied: set[tuple[int, int]] = set()
-
-    for is_valid, coord in coords:
-        if not is_valid:
-            continue
-
-        shape = shapes[coord.shape_idx]
-        tiles = rotate_ccw(shape, coord.rotation)
-
-        for r, row in enumerate(tiles):
-            for c, cell in enumerate(row):
-                if cell == "#":
-                    pos = (coord.row + r, coord.col + c)
-                    occupied.add(pos)
 
     shape = shapes[block.shape_idx]
     tiles = rotate_ccw(shape, block.rotation)
@@ -252,12 +241,36 @@ def does_block_fit(
     return True
 
 
+def does_row_fit(
+    region: Region,
+    shapes: list[Shape],
+    coords: State,
+    block: ShapeCoord,
+    row_occupancy: list[int],
+) -> bool:
+    shape = shapes[block.shape_idx]
+    tiles = rotate_ccw(shape, block.rotation)
+
+    for r, row in enumerate(tiles):
+        pos_row = block.row + r
+        shape_occupancy = 0
+        for _, cell in enumerate(row):
+            if cell == "#":
+                shape_occupancy += 1
+        if shape_occupancy > row_occupancy[pos_row]:
+            return False
+
+    return True
+
+
 def do_all_blocks_fit(region: Region, shapes: list[Shape], init_state: State) -> bool:
     global DEBUG_MODE
     # TODO: Optimise using seen: Set<(shape_idx, row, col, rotation)>
     # This is necessary since shapes can be repeated
     stack: list[State] = []
     stack.append(init_state)
+
+    (height, width) = region[0]
 
     ops = 0
 
@@ -295,9 +308,33 @@ def do_all_blocks_fit(region: Region, shapes: list[Shape], init_state: State) ->
 
         next_coord = get_next_coord(region, coord)
 
-        while next_coord and not does_block_fit(region, shapes, state, next_coord):
+        occupied: set[tuple[int, int]] = set()
+        row_occupancy: list[int] = [width] * region[0][1]
+        if True:
+            for is_valid, coord in state:
+                if not is_valid:
+                    continue
+
+                shape = shapes[coord.shape_idx]
+                tiles = rotate_ccw(shape, coord.rotation)
+
+                for r, row in enumerate(tiles):
+                    for c, cell in enumerate(row):
+                        if cell == "#":
+                            pos = (coord.row + r, coord.col + c)
+                            occupied.add(pos)
+                            row_occupancy[pos[0]] -= 1
+
+        while next_coord:
             ops += 1
-            next_coord = get_next_coord(region, next_coord)
+
+            if not does_row_fit(region, shapes, state, next_coord, row_occupancy):
+                next_coord = get_next_coord(region, next_coord, skip_row=True)
+            elif not does_block_fit(region, shapes, state, next_coord, occupied):
+                next_coord = get_next_coord(region, next_coord)
+            else:
+                break
+
             if not next_coord:
                 break
 
