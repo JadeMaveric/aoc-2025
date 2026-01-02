@@ -27,7 +27,8 @@
 #   Input < 50 * 6 * 4 => max 1200 rows
 
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from functools import cached_property
 from typing import Literal, cast
 
 from rich import print
@@ -47,6 +48,14 @@ class Region:
     height: int
     shape_counts: list[int]
 
+    @cached_property
+    def valid_height(self):
+        return self.height - (SHAPE_SIZE - 1)
+
+    @cached_property
+    def valid_width(self):
+        return self.width - (SHAPE_SIZE - 1)
+
     def __str__(self):
         return (
             f"{self.width}x{self.height}: {' '.join(str(n) for n in self.shape_counts)}"
@@ -56,15 +65,21 @@ class Region:
 @dataclass
 class Shape:
     blocks: Blocks
-    rotations: list[Blocks] = field(init=False)
 
-    def __post_init__(self):
-        self.rotations = []
+    @cached_property
+    def rotations(self):
+        rotations = []
 
         for r in ROTATIONS:
             rotated = self._rotate_ccw(r)
-            if rotated not in self.rotations:
-                self.rotations.append(rotated)
+            if rotated not in rotations:
+                rotations.append(rotated)
+
+        return rotations
+
+    @cached_property
+    def size(self):
+        return sum(sum(cell == "#" for cell in row) for row in self.blocks)
 
     def _rotate_ccw(self, rotations: Rotation) -> Blocks:
         s = self.blocks
@@ -83,7 +98,7 @@ class Shape:
 
 
 State = tuple[set[int], set[int]]  # dead_rows, dead_cols
-UndoKey = tuple[int, set[int]]  # col, new_dead_rows
+UndoKey = tuple[set[int], set[int]]  # new_dead_cols, new_dead_rows
 
 
 class SearchSpace:
@@ -100,15 +115,14 @@ class SearchSpace:
         # To track what we've inserted
         # tuple(Shape, rotation, row, col)
 
-        valid_height = region.height - (SHAPE_SIZE - 1)
-        valid_width = region.width - (SHAPE_SIZE - 1)
-
         total = 0
         for shape_idx, shape_count in enumerate(region.shape_counts):
             if shape_count:
                 n_rotations = len(shapes[shape_idx].rotations)
                 # Each rotation can be in every tile
-                total += shape_count * n_rotations * valid_height * valid_width
+                total += (
+                    shape_count * n_rotations * region.valid_width * region.valid_height
+                )
 
         n_constraints = region.width * region.height
         n_constraints += sum(region.shape_counts)
@@ -124,8 +138,8 @@ class SearchSpace:
 
                     shape = shapes[shape_idx]
                     for blocks in shape.rotations:
-                        for region_row in range(valid_height):
-                            for region_col in range(valid_width):
+                        for region_row in range(region.valid_height):
+                            for region_col in range(region.valid_width):
                                 constraints = [False] * n_constraints
 
                                 for block_row in range(len(blocks)):
@@ -150,24 +164,26 @@ class SearchSpace:
         )
         assert len(self.cells) == total, f"Expected: {total}. Got: {len(self.cells)}"
 
-    def cover(self, col: int) -> UndoKey:
-        undo_key = (col, set[int]())
+    def cover(self, row: int, col: int) -> UndoKey:
+        new_dead_cols = set[int]()
+        new_dead_rows = set[int]()
+        undo_key = (new_dead_cols, new_dead_rows)
 
         if col in self.dead_cols:
             return undo_key
 
-        self.dead_cols.add(col)
-
-        selected_row = None
-        for row in range(len(self.cells)):
-            if row in self.dead_rows:
-                continue
-
-            if self.cells[row][col] is True:
-                selected_row = self.cells[row]
-                break
-        else:
+        if row in self.dead_rows:
             return undo_key
+
+        self.dead_cols.add(col)
+        new_dead_cols.add(col)
+
+        selected_row = self.cells[row]
+
+        for c, val in enumerate(selected_row):
+            if val is True:
+                self.dead_cols.add(c)
+                new_dead_cols.add(c)
 
         for row in range(len(self.cells)):
             if row in self.dead_rows:
@@ -175,15 +191,27 @@ class SearchSpace:
 
             if intersection(selected_row, self.cells[row]):
                 self.dead_rows.add(row)
-                undo_key[1].add(row)
+                new_dead_rows.add(row)
 
         return undo_key
 
     def uncover(self, key: UndoKey):
-        col, rows = key
+        try:
+            cols, rows = key
+        except ValueError as e:
+            if e.args[0].startswith("not enough values to unpack"):
+                return
+            else:
+                raise
 
-        self.dead_cols.remove(col)
+        self.dead_cols.difference_update(cols)
         self.dead_rows.difference_update(rows)
+
+    def get_next_row(self, col: int, curr_row: int):
+        for row in range(curr_row + 1, len(self.cells)):
+            if self.cells[row][col] is True:
+                return row
+        return None
 
     def delete_row(self, row: int):
         self.dead_rows.add(row)
@@ -260,21 +288,81 @@ def parse(lines: list[str]):
     return shapes, regions
 
 
+def can_all_blocks_fit(region: Region, shapes: list[Shape]) -> bool:
+    required_blocks = 0
+    required_grids = 0
+    for idx, count in enumerate(region.shape_counts):
+        required_blocks += shapes[idx].size * count
+        required_grids += count
+
+    # Heuristic: If sum of blocks > available space, return False
+    available_blocks = region.width * region.height
+    if required_blocks > available_blocks:
+        print(region)
+        print(f"{required_blocks=} > {available_blocks=}")
+        return False
+
+    # Heuristic: If num of 3x3 grids >= num of shapes, return True
+    available_grids = (region.width // SHAPE_SIZE) * (region.height // SHAPE_SIZE)
+    if available_grids >= required_grids:
+        print(region)
+        print(f"{available_grids=} >= {required_grids=}")
+        return True
+
+    return False
+
+    ss = SearchSpace(region, shapes)
+
+    stack: list[tuple[int, int, UndoKey]] = []
+    # (row, col, UndoKey)
+
+    stack.append((-1, -1, UndoKey()))
+
+    while True:
+        if not stack:
+            break
+
+        # Pick the next column
+        (row, col, undo_key) = stack[-1]
+        col += 1
+
+        # If no rows exist, we have found a solution
+        if len(ss.dead_rows) == len(ss.cells):
+            return True
+
+        # We have processed all positions on the grid,
+        # but rows still exists => all shapes couldn't fit
+        # Backtrack
+        if col > region.width - (SHAPE_SIZE - 1):
+            ss.uncover(undo_key)
+            stack.pop()
+            continue
+
+        # Pick the next valid row in the column
+        row = ss.get_next_row(col=col, curr_row=row)
+
+        # If no valid rows exist, continue to next col. In our case we don't
+        # care about filling every single block. Only using all shapes
+        if not row:
+            stack.append((-1, col + 1, UndoKey()))
+            continue
+
+        # Cover that row
+        # Save it as a partial solution (row, col, UndoKey)
+        undo_key = ss.cover(row, col)
+        stack.append((row, col, undo_key))
+
+    return True
+
+
 def solve(lines: list[str]):
     shapes, regions = parse(lines)
 
     acc = 0
 
-    # for shape in shapes:
-    #     print(shape)
-    #     print("")
-    #
-    # for region in regions:
-    #     print(region)
-    #     print("")
-
     for region in regions:
-        ss = SearchSpace(region, shapes)
+        if can_all_blocks_fit(region, shapes):
+            acc += 1
 
     return acc
 
@@ -287,4 +375,4 @@ def main(filename: str):
 
 
 if __name__ == "__main__":
-    main("test-12.txt")
+    main("input-12.txt")
