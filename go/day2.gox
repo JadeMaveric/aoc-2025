@@ -1,0 +1,32 @@
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"strings"
+)
+
+func solve(r io.Reader) (int, error) {
+	scanner := bufio.NewScanner(r)
+
+	return 0, nil
+}
+
+func main() {
+	file, err := os.Open("test-2.txt")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer file.Close()
+
+	ans1, err := solve(file)
+
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	fmt.Println("Answer 1:", ans1)
+}
